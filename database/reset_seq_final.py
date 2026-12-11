@@ -1,4 +1,10 @@
 import os
+import sys
+
+# Scripts live in database/, the app code lives in backend/.
+sys.path.insert(
+    0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend")
+)
 import sqlalchemy as sa
 from database import engine
 

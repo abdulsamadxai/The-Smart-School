@@ -12,13 +12,13 @@ The app now backfills missing columns itself on boot (`backend/database.py`),
 so the SQL file below is a backup, not a requirement:
 
 - Optional: in the Supabase dashboard SQL Editor, run
-  `backend/migrations/add_missing_columns.sql`. It adds the columns the
+  `database/migrations/add_missing_columns.sql`. It adds the columns the
   current code expects (challan fields, certificate fields, `invoice_id`)
   and is safe to run more than once.
 - Then, from your computer, run the sequence reset so new registrations
   do not hit the duplicate-key crash:
   ```bash
-  cd backend
+  cd database
   DATABASE_URL=postgresql+psycopg2://postgres:<NEW-PASSWORD>@<project-ref>.pooler.supabase.com:6543/postgres \
     python reset_seq_final.py
   ```

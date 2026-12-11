@@ -1,7 +1,7 @@
 services:
   # FastAPI backend (Python). Serves the API on /health, /students, /fees, ...
   # The frontend is deployed separately on Vercel (see frontend/vercel.json
-  # and DEPLOY.md); the backend only needs to allow its origin.
+  # and docs/DEPLOY.md); the backend only needs to allow its origin.
   - type: web
     name: smart-school-api
     runtime: python

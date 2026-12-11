@@ -1,1 +1,0 @@
-import requests; print(requests.get('http://localhost:8000/dashboard/stats', auth=('admin', 'smartschool2025')).json()); print(requests.get('http://localhost:8000/students', auth=('admin', 'smartschool2025')).json())

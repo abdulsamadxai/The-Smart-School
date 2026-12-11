@@ -9,11 +9,17 @@ It keeps the original row ids (so student <-> fee/history links survive)
 and then resets the Postgres sequences, otherwise the next insert would
 collide with an existing id (duplicate-key error on registration).
 
-Usage (from backend/):
+Usage (from database/):
   SUPABASE_DATABASE_URL=postgresql+psycopg2://... python migrate_to_supabase.py
 """
 
 import os
+import sys
+
+# Scripts live in database/, the app code lives in backend/.
+sys.path.insert(
+    0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend")
+)
 
 import sqlalchemy as sa
 from sqlmodel import Session, create_engine, select, delete
@@ -21,7 +27,10 @@ from sqlmodel import Session, create_engine, select, delete
 import models  # noqa: F401  (registers all SQLModels)
 
 # 1. Old SQLite Database
-SQLITE_URL = "sqlite:///./school_admissions.db"
+BACKEND_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "backend"
+)
+SQLITE_URL = "sqlite:///" + os.path.join(BACKEND_DIR, "school_admissions.db")
 sqlite_engine = create_engine(SQLITE_URL)
 
 # 2. New Supabase PostgreSQL Database
