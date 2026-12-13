@@ -19,7 +19,8 @@ Live: frontend on Vercel, API on Render. See `docs/DEPLOY.md` to deploy.
   `migrate_to_supabase.py` and `reset_seq_final.py` are manual tools.
   Never run `migrate_to_supabase.py` against live data without a backup:
   it deletes rows in the target first.
-- `docs/` — deployment guide (`DEPLOY.md`) and the n8n receipt
+- `docs/` — deployment guide (`DEPLOY.md`), the 3-member terminal
+  project division (`TEAM-DIVISION.md`), and the n8n receipt
   automation workflow export.
 
 ## Local development
