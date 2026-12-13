@@ -27,14 +27,6 @@ services:
         value: director
       - key: DIRECTOR_PASSWORD
         sync: false
-      - key: CASH_ADMIN_USERNAME
-        value: cash_admin
-      - key: CASH_ADMIN_PASSWORD
-        sync: false
-      - key: BANK_ADMIN_USERNAME
-        value: bank_admin
-      - key: BANK_ADMIN_PASSWORD
-        sync: false
       # Must match the real frontend URL (update if Vercel gives the app a
       # different hostname).
       - key: ALLOWED_ORIGINS
