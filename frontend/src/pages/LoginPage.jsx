@@ -7,8 +7,6 @@ import styles from './LoginPage.module.css'
 
 const ROLE_OPTIONS = [
     { value: 'admin', label: '🔧 Admin', hint: 'admin' },
-    { value: 'cash_admin', label: '💵 Cash Admin', hint: 'cash_admin' },
-    { value: 'bank_admin', label: '🏦 Bank Admin', hint: 'bank_admin' },
     { value: 'director', label: '👔 Director', hint: 'director' },
 ]
 
