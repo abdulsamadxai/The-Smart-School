@@ -31,8 +31,8 @@ so the SQL file below is a backup, not a requirement:
    Render reads `render.yaml` and creates the `smart-school-api` service.
 2. When Render asks for the missing values, set them in the dashboard:
    - `DATABASE_URL` — the Supabase Postgres URL **with the new password**.
-   - `ADMIN_PASSWORD`, `DIRECTOR_PASSWORD`, `CASH_ADMIN_PASSWORD`,
-     `BANK_ADMIN_PASSWORD` — strong passwords of your own choosing.
+   - `ADMIN_PASSWORD`, `DIRECTOR_PASSWORD` — strong passwords of your
+     own choosing.
      (With `ENVIRONMENT=production` the backend refuses to start on the
      well-known defaults, so these must be set.)
 3. Deploy. The backend health check is `GET /health`.

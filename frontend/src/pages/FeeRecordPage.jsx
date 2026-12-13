@@ -11,7 +11,7 @@ const fmt = (n) => `Rs. ${Number(n || 0).toLocaleString('en-PK')}`
 const today = () => new Date().toLocaleDateString('en-PK', { year: 'numeric', month: 'long', day: 'numeric' })
 
 export default function FeeRecordPage() {
-    const role = getRole()  // 'admin' | 'cash_admin' | 'bank_admin' | 'director'
+    const role = getRole()  // 'admin' | 'director'
 
     const [loading, setLoading] = useState(false)
     const [records, setRecords] = useState([])
@@ -229,8 +229,8 @@ export default function FeeRecordPage() {
     })
 
     // Determine what "Mark Paid" buttons to show based on role
-    const canMarkCash = role === 'cash_admin' || role === 'admin'
-    const canMarkBank = role === 'bank_admin' || role === 'admin'
+    const canMarkCash = role === 'admin'
+    const canMarkBank = role === 'admin'
     const canPrint = role !== 'director'
 
     return (
@@ -517,11 +517,8 @@ export default function FeeRecordPage() {
                                                     )}
                                                 </div>
                                             ) : (
-                                                // Only admin or the role that collected it can revert
-                                                (role === 'admin' ||
-                                                    (role === 'cash_admin' && r.payment_method === 'Cash') ||
-                                                    (role === 'bank_admin' && r.payment_method === 'Bank')
-                                                ) && (
+                                                // Only admin can revert a payment
+                                                (role === 'admin') && (
                                                     <button
                                                         onClick={() => markUnpaid(r.id)}
                                                         style={{
