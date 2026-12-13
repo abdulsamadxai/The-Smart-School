@@ -16,11 +16,6 @@ ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "changeme")
 DIRECTOR_USERNAME = os.getenv("DIRECTOR_USERNAME", "director")
 DIRECTOR_PASSWORD = os.getenv("DIRECTOR_PASSWORD", "director2025")
 
-# Fee admins
-CASH_ADMIN_USERNAME = os.getenv("CASH_ADMIN_USERNAME", "cash_admin")
-CASH_ADMIN_PASSWORD = os.getenv("CASH_ADMIN_PASSWORD", "cash2025")
-BANK_ADMIN_USERNAME = os.getenv("BANK_ADMIN_USERNAME", "bank_admin")
-BANK_ADMIN_PASSWORD = os.getenv("BANK_ADMIN_PASSWORD", "bank2025")
 
 
 def _require_strong_passwords_in_production():
@@ -35,14 +30,10 @@ def _require_strong_passwords_in_production():
     defaults = {
         "ADMIN_PASSWORD": ("admin", "changeme"),
         "DIRECTOR_PASSWORD": ("director", "director2025"),
-        "CASH_ADMIN_PASSWORD": ("cash_admin", "cash2025"),
-        "BANK_ADMIN_PASSWORD": ("bank_admin", "bank2025"),
     }
     users = {
         "ADMIN_PASSWORD": ADMIN_USERNAME,
         "DIRECTOR_PASSWORD": DIRECTOR_USERNAME,
-        "CASH_ADMIN_PASSWORD": CASH_ADMIN_USERNAME,
-        "BANK_ADMIN_PASSWORD": BANK_ADMIN_USERNAME,
     }
     for var, (user, password) in defaults.items():
         if users[var] == user and os.getenv(var, password) == password:
@@ -68,10 +59,6 @@ def get_role(credentials: HTTPBasicCredentials) -> str:
         return "admin"
     if _match(u, DIRECTOR_USERNAME) and _match(p, DIRECTOR_PASSWORD):
         return "director"
-    if _match(u, CASH_ADMIN_USERNAME) and _match(p, CASH_ADMIN_PASSWORD):
-        return "cash_admin"
-    if _match(u, BANK_ADMIN_USERNAME) and _match(p, BANK_ADMIN_PASSWORD):
-        return "bank_admin"
 
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -83,7 +70,7 @@ def get_role(credentials: HTTPBasicCredentials) -> str:
 def verify_credentials(credentials: HTTPBasicCredentials = Depends(security)) -> str:
     """
     Validates HTTP Basic Auth credentials.
-    Accepts admin, director, cash_admin, and bank_admin credentials.
+    Accepts admin and director credentials.
     Returns the role string.
     """
     return get_role(credentials)
