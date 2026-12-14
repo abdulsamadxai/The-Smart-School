@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import api, { getDashboardStats, getStudents, exportCSV } from '../api/client'
+import api, { getDashboardStats, getStudents, exportCSV, isReadOnly } from '../api/client'
 import { STAGE_LABELS, stageBadgeClass, formatDate, KANBAN_COLUMNS } from '../utils/helpers'
 import RegisterModal from '../components/RegisterModal'
 import ScheduleTestModal from '../components/ScheduleTestModal'
@@ -34,6 +34,7 @@ export default function Dashboard() {
     const [showRegister, setShowRegister] = useState(false)
     const [actionModal, setActionModal] = useState(null) // { type, student }
     const [exporting, setExporting] = useState(false)
+    const readOnly = isReadOnly()
 
     const fetchAll = useCallback(async () => {
         try {
@@ -152,9 +153,11 @@ export default function Dashboard() {
                     <button className="btn btn-ghost btn-sm" onClick={handleExport} disabled={exporting}>
                         {exporting ? <span className="spinner" style={{ width: 14, height: 14 }} /> : '⬇'} Export CSV
                     </button>
-                    <button className="btn btn-primary" onClick={() => setShowRegister(true)}>
-                        + Register Student
-                    </button>
+                    {!readOnly && (
+                        <button className="btn btn-primary" onClick={() => setShowRegister(true)}>
+                            + Register Student
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -210,25 +213,25 @@ export default function Dashboard() {
 
             {/* ---- Views ---- */}
             {view === 'kanban' ? (
-                <KanbanBoard students={filtered} onAction={openAction} handleDelete={handleDelete} onStudentClick={id => navigate(`/students/${id}`)} />
+                <KanbanBoard students={filtered} readOnly={readOnly} onAction={openAction} handleDelete={handleDelete} onStudentClick={id => navigate(`/students/${id}`)} />
             ) : (
-                <StudentTable students={sorted(filtered)} sortCol={sortCol} sortDir={sortDir} onSort={handleSort} onAction={openAction} handleDelete={handleDelete} onStudentClick={id => navigate(`/students/${id}`)} />
+                <StudentTable students={sorted(filtered)} readOnly={readOnly} sortCol={sortCol} sortDir={sortDir} onSort={handleSort} onAction={openAction} handleDelete={handleDelete} onStudentClick={id => navigate(`/students/${id}`)} />
             )}
 
             {/* ---- Modals ---- */}
-            {showRegister && (
+            {!readOnly && showRegister && (
                 <RegisterModal onClose={() => setShowRegister(false)} onSuccess={() => { setShowRegister(false); fetchAll() }} />
             )}
-            {actionModal?.type === 'schedule' && (
+            {!readOnly && actionModal?.type === 'schedule' && (
                 <ScheduleTestModal student={actionModal.student} onClose={closeAction} onSuccess={afterAction} />
             )}
-            {actionModal?.type === 'score' && (
+            {!readOnly && actionModal?.type === 'score' && (
                 <ScoreEntryModal student={actionModal.student} onClose={closeAction} onSuccess={afterAction} />
             )}
-            {actionModal?.type === 'decide' && (
+            {!readOnly && actionModal?.type === 'decide' && (
                 <DecisionModal student={actionModal.student} onClose={closeAction} onSuccess={afterAction} />
             )}
-            {actionModal?.type === 'joining' && (
+            {!readOnly && actionModal?.type === 'joining' && (
                 <JoiningModal student={actionModal.student} onClose={closeAction} onSuccess={afterAction} />
             )}
         </div>
@@ -236,7 +239,7 @@ export default function Dashboard() {
 }
 
 /* ---- KanbanBoard ---- */
-function KanbanBoard({ students, onAction, handleDelete, onStudentClick }) {
+function KanbanBoard({ students, readOnly, onAction, handleDelete, onStudentClick }) {
     return (
         <div className={styles.kanban}>
             {KANBAN_COLUMNS.map(col => {
@@ -251,7 +254,7 @@ function KanbanBoard({ students, onAction, handleDelete, onStudentClick }) {
                         <div className={styles.kanbanCards}>
                             {cards.length === 0 && <div className={styles.kanbanEmpty}>No students</div>}
                             {cards.map(s => (
-                                <StudentCard key={s.id} student={s} onAction={onAction} handleDelete={handleDelete} onStudentClick={onStudentClick} />
+                                <StudentCard key={s.id} student={s} readOnly={readOnly} onAction={onAction} handleDelete={handleDelete} onStudentClick={onStudentClick} />
                             ))}
                         </div>
                     </div>
@@ -262,7 +265,7 @@ function KanbanBoard({ students, onAction, handleDelete, onStudentClick }) {
 }
 
 /* ---- StudentCard ---- */
-function StudentCard({ student: s, onAction, handleDelete, onStudentClick }) {
+function StudentCard({ student: s, readOnly, onAction, handleDelete, onStudentClick }) {
     const joining = s.joined === true ? '✅ Joined' : s.joined === false ? '❌ Didn\'t Join' : null
 
     return (
@@ -279,7 +282,7 @@ function StudentCard({ student: s, onAction, handleDelete, onStudentClick }) {
                 <div className={styles.scoreLine}>Score: {s.score_total_obtained}/{s.score_total_possible}</div>
             )}
             {s.test_date && <div className={styles.scoreLine}>Test: {formatDate(s.test_date)} {s.test_time || ''}</div>}
-            <div className={styles.cardActions} onClick={e => e.stopPropagation()}>
+            {!readOnly && <div className={styles.cardActions} onClick={e => e.stopPropagation()}>
                 {s.stage === 'criteria_passed' && (
                     <button className="btn btn-sm btn-primary" onClick={() => onAction('schedule', s)}>
                         📅 Schedule Test
@@ -303,13 +306,13 @@ function StudentCard({ student: s, onAction, handleDelete, onStudentClick }) {
                 <button className="btn btn-sm btn-ghost" style={{ color: 'var(--brand-red)' }} onClick={(e) => { e.stopPropagation(); handleDelete(s) }}>
                     🗑️ Delete
                 </button>
-            </div>
+            </div>}
         </div>
     )
 }
 
 /* ---- StudentTable ---- */
-function StudentTable({ students, sortCol, sortDir, onSort, onAction, handleDelete, onStudentClick }) {
+function StudentTable({ students, readOnly, sortCol, sortDir, onSort, onAction, handleDelete, onStudentClick }) {
     const arrow = col => sortCol === col ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''
 
     return (
@@ -341,11 +344,13 @@ function StudentTable({ students, sortCol, sortDir, onSort, onAction, handleDele
                                 <td style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{s.gr_number || '—'}</td>
                                 <td>{s.score_total_obtained != null ? `${s.score_total_obtained}/${s.score_total_possible}` : '—'}</td>
                                 <td onClick={e => e.stopPropagation()}>
+                                    {readOnly ? <span style={{ color: 'var(--text-muted)' }}>View only</span> : <>
                                     {s.stage === 'criteria_passed' && <button className="btn btn-sm btn-primary" onClick={() => onAction('schedule', s)}>Schedule Test</button>}
                                     {s.stage === 'test_scheduled' && <button className="btn btn-sm btn-primary" onClick={() => onAction('score', s)}>Enter Score</button>}
                                     {s.stage === 'awaiting_decision' && <button className="btn btn-sm btn-gold" onClick={() => onAction('decide', s)}>Decide</button>}
                                     {s.stage === 'admitted' && s.joined == null && <button className="btn btn-sm btn-green" onClick={() => onAction('joining', s)}>Confirm Joining</button>}
                                     <button className="btn btn-sm btn-ghost" style={{ color: 'var(--brand-red)' }} onClick={(e) => { e.stopPropagation(); handleDelete(s) }}>Delete</button>
+                                    </>}
                                 </td>
                             </tr>
                         ))}
