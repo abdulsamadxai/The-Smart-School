@@ -21,6 +21,12 @@ CREATE INDEX IF NOT EXISTS ix_daily_slips_payment_method
     ON public.daily_slips (payment_method);
 
 ALTER TABLE public.fee_records
+    ADD COLUMN IF NOT EXISTS payment_method VARCHAR;
+ALTER TABLE public.fee_records
+    ADD COLUMN IF NOT EXISTS cleared_date VARCHAR;
+ALTER TABLE public.fee_records
+    ADD COLUMN IF NOT EXISTS invoice_id VARCHAR;
+ALTER TABLE public.fee_records
     ADD COLUMN IF NOT EXISTS base_amount DOUBLE PRECISION NOT NULL DEFAULT 0;
 ALTER TABLE public.fee_records
     ADD COLUMN IF NOT EXISTS arrears_amount DOUBLE PRECISION NOT NULL DEFAULT 0;
