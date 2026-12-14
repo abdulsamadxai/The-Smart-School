@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import api from '../api/client'
+import api, { isReadOnly } from '../api/client'
 import { toast } from 'react-hot-toast'
 import styles from './ChallansPage.module.css'
 
@@ -14,6 +14,7 @@ export default function StudentRecordsPage() {
     const [fullDetail, setFullDetail] = useState(null) // full student detail including history_logs
     const [feeHistory, setFeeHistory] = useState([])
     const [historyLoading, setHistoryLoading] = useState(false)
+    const readOnly = isReadOnly()
 
     function loadStudents() {
         setLoading(true)
@@ -142,7 +143,7 @@ export default function StudentRecordsPage() {
                             />
                         </div>
                     </div>
-                    <div>
+                    {!readOnly && <div>
                         <button
                             onClick={handlePromoteAll}
                             style={{
@@ -156,7 +157,7 @@ export default function StudentRecordsPage() {
                             }}>
                             ⭐ Promote Students
                         </button>
-                    </div>
+                    </div>}
                 </div>
             </div>
 
@@ -209,7 +210,7 @@ export default function StudentRecordsPage() {
                                             }} onClick={e => { e.stopPropagation(); openStudentDetail(st) }}>
                                                 View 📋
                                             </button>
-                                            <button style={{
+                                            {!readOnly && <button style={{
                                                 padding: '0.35rem 0.9rem',
                                                 background: 'transparent',
                                                 color: 'var(--brand-red)',
@@ -221,7 +222,7 @@ export default function StudentRecordsPage() {
                                                 marginLeft: '0.5rem'
                                             }} onClick={e => { e.stopPropagation(); handleDelete(st) }}>
                                                 Delete
-                                            </button>
+                                            </button>}
                                         </td>
                                     </tr>
                                 ))}
@@ -266,12 +267,12 @@ export default function StudentRecordsPage() {
                                 }}>
                                     Close ✖
                                 </button>
-                                <button onClick={() => handleDelete(s)} style={{
+                                {!readOnly && <button onClick={() => handleDelete(s)} style={{
                                     background: 'var(--brand-red)', border: 'none',
                                     padding: '9px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, color: 'white', marginLeft: '0.5rem'
                                 }}>
                                     Delete 🗑
-                                </button>
+                                </button>}
                             </div>
                         </div>
 
