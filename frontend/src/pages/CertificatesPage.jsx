@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react'
-import api from '../api/client'
+import api, { isReadOnly } from '../api/client'
 import { toast } from 'react-hot-toast'
 import styles from './CertificatesPage.module.css'
 
 const fmt = (n) => `Rs. ${Number(n || 0).toLocaleString('en-PK')}`
 const todayDisplay = () => new Date().toLocaleDateString('en-PK', { year: 'numeric', month: 'long', day: 'numeric' })
-const todayISO = () => new Date().toISOString().split('T')[0]
+const todayISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' })
 
 // DOB words
 const oneW = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten',
@@ -48,6 +48,7 @@ function StatCard({ icon, label, value, sub, color, bg }) {
 }
 
 export default function CertificatesPage() {
+    const readOnly = isReadOnly()
     const [stats, setStats] = useState({ total_eligible: 0, certificates_issued: 0, leaving_issued: 0, character_issued: 0, pending: 0 })
 
     const [searchQuery, setSearchQuery] = useState('')
@@ -432,12 +433,12 @@ export default function CertificatesPage() {
                                                 <td style={{ padding: '0.72rem 1rem', fontWeight: 600, color: 'var(--text-primary)' }}>{a.fee_month}</td>
                                                 <td style={{ padding: '0.72rem 1rem', textAlign: 'right', color: '#991b1b', fontWeight: 800, fontSize: '0.93rem' }}>{fmt(a.amount_due)}</td>
                                                 <td style={{ padding: '0.72rem 1rem', textAlign: 'right' }}>
-                                                    <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end' }}>
+                                                    {readOnly ? <span style={{ color: 'var(--text-muted)' }}>View only</span> : <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end' }}>
                                                         <button onClick={() => a.record_id > 0 ? markNormalFeePaid(a.record_id, 'Cash') : markAdmissionBalancePaid('Cash')}
                                                             style={{ padding: '0.3rem 0.7rem', background: '#dcfce7', border: '1px solid #86efac', borderRadius: '5px', cursor: 'pointer', fontSize: '0.78rem', color: '#166534', fontWeight: 700 }}>💵 Cash</button>
                                                         <button onClick={() => a.record_id > 0 ? markNormalFeePaid(a.record_id, 'Bank') : markAdmissionBalancePaid('Bank')}
                                                             style={{ padding: '0.3rem 0.7rem', background: '#dbeafe', border: '1px solid #93c5fd', borderRadius: '5px', cursor: 'pointer', fontSize: '0.78rem', color: '#1e40af', fontWeight: 700 }}>🏦 Bank</button>
-                                                    </div>
+                                                    </div>}
                                                 </td>
                                             </tr>
                                         ))}
@@ -488,7 +489,7 @@ export default function CertificatesPage() {
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1rem', marginBottom: '1.2rem' }}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
                                 <label style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Certificate Type</label>
-                                <select value={certType} onChange={e => setCertType(e.target.value)} style={inp}>
+                                <select disabled={readOnly} value={certType} onChange={e => setCertType(e.target.value)} style={inp}>
                                     <option value="leaving">📋 School Leaving Certificate</option>
                                     <option value="character">🏅 Character Certificate</option>
                                     <option value="both">📋 + 🏅 Both Certificates</option>
@@ -496,25 +497,25 @@ export default function CertificatesPage() {
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
                                 <label style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Conduct &amp; Character</label>
-                                <select value={conduct} onChange={e => setConduct(e.target.value)} style={inp}>
+                                <select disabled={readOnly} value={conduct} onChange={e => setConduct(e.target.value)} style={inp}>
                                     {['Excellent', 'Very Good', 'Good', 'Satisfactory'].map(c => <option key={c} value={c}>{c}</option>)}
                                 </select>
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
                                 <label style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Official Leaving Date</label>
-                                <input type="date" value={leavingDate} onChange={e => setLeavingDate(e.target.value)} style={inp} />
+                                <input disabled={readOnly} type="date" value={leavingDate} onChange={e => setLeavingDate(e.target.value)} style={inp} />
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
                                 <label style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Reason for Leaving</label>
-                                <input value={leavingReason} onChange={e => setLeavingReason(e.target.value)} placeholder="e.g. Migration, Graduated, Transfer…" style={inp} />
+                                <input disabled={readOnly} value={leavingReason} onChange={e => setLeavingReason(e.target.value)} placeholder="e.g. Migration, Graduated, Transfer…" style={inp} />
                             </div>
                         </div>
 
                         <div style={{ display: 'flex', gap: '0.85rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                            <button onClick={issueCert} disabled={issuing || !hasClearance}
+                            {!readOnly && <button onClick={issueCert} disabled={issuing || !hasClearance}
                                 style={{ padding: '0.82rem 1.75rem', background: 'linear-gradient(135deg, #8B1A1A, #cf2e2e)', color: '#fff', border: 'none', borderRadius: '9px', cursor: hasClearance ? 'pointer' : 'not-allowed', fontWeight: 800, fontSize: '0.93rem', boxShadow: '0 4px 14px rgba(139,26,26,0.25)', opacity: issuing ? 0.7 : 1 }}>
                                 {issuing ? '💾 Saving…' : '💾 Issue & Print Certificate'}
-                            </button>
+                            </button>}
                             {hasClearance && (
                                 <button onClick={() => printClearanceChallan(selectedStudent)}
                                     style={{ padding: '0.82rem 1.4rem', background: 'transparent', color: '#065f46', border: '1.5px solid #10b981', borderRadius: '9px', cursor: 'pointer', fontWeight: 700, fontSize: '0.9rem' }}>
