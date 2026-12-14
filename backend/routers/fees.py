@@ -1,30 +1,93 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlmodel import Session, select
+from sqlmodel import Session, select, SQLModel
 from typing import List, Optional
 from datetime import datetime, timezone, date
+from zoneinfo import ZoneInfo
 
 from database import get_session
 from models import (
-    FeeRecord, FeeRecordRead, FeeRecordCreate, FeeRecordUpdate,
-    Student, StageEnum, HistoryLog,
-    DailySlip, DailySlipRead, DailySlipCreate
+    FeeRecord, FeeRecordRead, Student, StageEnum, HistoryLog,
+    DailySlip, DailySlipRead,
 )
-from sqlmodel import SQLModel
-from auth import verify_credentials
+from auth import verify_admin, verify_credentials, verify_read_access
+
+PAKISTAN_TZ = ZoneInfo("Asia/Karachi")
+
+
+def _today_pakistan() -> str:
+    return datetime.now(PAKISTAN_TZ).strftime("%Y-%m-%d")
+
+
+def _normalise_method(method: Optional[str]) -> str:
+    value = (method or "").strip().lower()
+    if value == "cash":
+        return "Cash"
+    if value == "bank":
+        return "Bank"
+    raise HTTPException(status_code=422, detail="payment_method must be Cash or Bank")
+
+
+def _validate_iso_date(value: str, field: str) -> None:
+    try:
+        date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field} must be a valid date in YYYY-MM-DD format",
+        )
+
+
+def admission_balance(student: Student) -> float:
+    """Unpaid admission-challan balance from the saved challan fields."""
+    if student.challan_monthly_fee is None:
+        return 0.0
+    mf = student.challan_monthly_fee or 0.0
+    monthly_net = max(
+        0.0,
+        mf
+        - mf * (student.challan_scholarship_pct or 0.0) / 100
+        - mf * (student.challan_sibling_discount_pct or 0.0) / 100
+        - mf * (student.challan_orphan_discount_pct or 0.0) / 100,
+    )
+    af = student.challan_admission_fee or 0.0
+    admission_net = max(
+        0.0, af - af * (student.challan_admission_scholarship_pct or 0.0) / 100
+    )
+    sec = student.challan_security or 0.0
+    security_net = max(
+        0.0, sec - sec * (student.challan_security_scholarship_pct or 0.0) / 100
+    )
+    total = (
+        monthly_net
+        + admission_net
+        + (student.challan_annual_fee or 0.0)
+        + security_net
+        + (student.challan_other_dues or 0.0)
+    )
+    return round(max(0.0, total - (student.challan_amount_paid or 0.0)), 2)
+
 
 class BatchFeeRequest(SQLModel):
     student_id: int
     fee_month: str
     amount_due: float
+    # Breakdown sent by the monthly challan page. Optional for older
+    # clients; when omitted the whole amount is treated as base amount.
+    base_amount: Optional[float] = None
+    arrears_amount: Optional[float] = None
+    admission_amount: Optional[float] = None
+
 
 class RecordDailySlipRequest(SQLModel):
     slip_date: str
     payment_method: str
-    total_amount: float
-    record_count: int
+    # Accepted for compatibility, but the stored totals are recalculated
+    # from paid fee records so a stale browser tab cannot save wrong sums.
+    total_amount: float = 0.0
+    record_count: int = 0
+
 
 router = APIRouter(prefix="/fees", tags=["Fees"])
-
 
 
 @router.get("/me", response_model=dict)
@@ -35,22 +98,32 @@ def get_my_role(role: str = Depends(verify_credentials)):
 
 @router.get("/records", response_model=List[FeeRecordRead])
 def read_fee_records(
-    month: str,
+    month: Optional[str] = None,
     class_name: Optional[str] = None,
+    cleared_date: Optional[str] = None,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_read_access),
 ):
-    """
-    Get all fee records for a specific month.
-    Optionally filter by class name.
-    """
-    statement = select(FeeRecord).where(FeeRecord.fee_month == month)
+    # month is optional so the daily Cash/Bank report can fetch every
+    # record cleared today, whichever fee month it belongs to.
+    statement = select(FeeRecord)
+    if month:
+        statement = statement.where(FeeRecord.fee_month == month)
+    if cleared_date:
+        _validate_iso_date(cleared_date, "cleared_date")
+        statement = statement.where(
+            FeeRecord.cleared_date == cleared_date,
+            FeeRecord.status == "paid",
+        )
     records = session.exec(statement).all()
-
     if class_name:
-        # Filter in memory for simplicity, or join
-        records = [r for r in records if r.student and r.student.class_applied_for == class_name]
-
+        records = [
+            r for r in records
+            if r.student and (
+                r.student.class_enrolled == class_name
+                or r.student.class_applied_for == class_name
+            )
+        ]
     return records
 
 
@@ -59,113 +132,171 @@ def initialize_fees_for_month(
     month: str,
     amount: float,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_admin),
 ):
-    """
-    Create 'unpaid' records for all admitted students for the specified month,
-    if they don't already exist.
-    """
+    if not month.strip():
+        raise HTTPException(status_code=422, detail="month is required")
+    if amount < 0:
+        raise HTTPException(status_code=422, detail="amount cannot be negative")
     amount = round(amount, 2)
-    
-    # Get all admitted students
-    statement = select(Student).where(Student.stage == StageEnum.admitted)
-    students = session.exec(statement).all()
-    
+    students = session.exec(
+        select(Student).where(Student.stage == StageEnum.admitted)
+    ).all()
     if not students:
-        return {"message": f"Initialized fees for 0 students for month {month}."}
-        
+        return {"message": f"Initialized fees for 0 students for month {month}.", "created": 0}
+
     student_ids = [s.id for s in students]
-    
-    # Fetch existing records for this month
-    existing_records = session.exec(
+    existing = session.exec(
         select(FeeRecord).where(
             FeeRecord.student_id.in_(student_ids),
-            FeeRecord.fee_month == month
+            FeeRecord.fee_month == month,
         )
     ).all()
-    
-    existing_map = {r.student_id: r for r in existing_records}
+    existing_ids = {r.student_id for r in existing}
 
-    created_count = 0
+    created = 0
     for student in students:
-        if student.id not in existing_map:
-            new_record = FeeRecord(
-                student_id=student.id,
-                fee_month=month,
-                amount_due=amount,
-                status="unpaid"
-            )
-            session.add(new_record)
-            
-            # Log history
-            log = HistoryLog(
-                student_id=student.id,
-                event_text=f"Fee of Rs.{amount} generated for {month}."
-            )
-            session.add(log)
-            created_count += 1
-
+        if student.id in existing_ids:
+            continue
+        session.add(FeeRecord(
+            student_id=student.id,
+            fee_month=month,
+            amount_due=amount,
+            base_amount=amount,
+            status="unpaid",
+        ))
+        session.add(HistoryLog(
+            student_id=student.id,
+            event_text=f"Fee of Rs.{amount} generated for {month}.",
+        ))
+        created += 1
     session.commit()
-    return {"message": f"Initialized fees for {created_count} students for month {month}."}
+    return {
+        "message": f"Initialized fees for {created} students for month {month}.",
+        "created": created,
+    }
+
 
 @router.post("/batch-save")
 def batch_save_fee_records(
     records: List[BatchFeeRequest],
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_admin),
 ):
+    """Save monthly challans without double-counting arrears.
+
+    The printed challan total includes previous arrears and any admission
+    balance. Those older unpaid monthly records are marked "superseded"
+    once rolled into the new challan, so next month's arrears and the
+    certificate clearance count the money once, in the newest record.
     """
-    Upserts fee records for a specific month with the EXACT amount calculated
-    by the frontend (including custom fines, arrears, etc.) before printing.
-    """
-    updated = 0
-    created = 0
-    
     if not records:
-        return {"message": "Batch saved successfully.", "updated": 0, "created": 0}
+        return {"message": "Batch saved successfully.", "updated": 0, "created": 0, "skipped_paid": 0}
 
-    student_ids = list({req.student_id for req in records})
-    fee_months = list({req.fee_month for req in records})
+    # Last row wins if a browser retry sends a student twice.
+    deduped = {(r.student_id, r.fee_month.strip()): r for r in records}
+    records = list(deduped.values())
 
-    # Fetch existing records for these students and months in ONE query
+    student_ids = list({r.student_id for r in records})
+    students = {
+        s.id: s
+        for s in session.exec(select(Student).where(Student.id.in_(student_ids))).all()
+    }
+    missing = sorted(set(student_ids) - set(students))
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown student_id(s): {', '.join(str(i) for i in missing)}",
+        )
+
+    for req in records:
+        req.fee_month = req.fee_month.strip()
+        if not req.fee_month:
+            raise HTTPException(status_code=422, detail="fee_month is required")
+        for field in ("amount_due", "base_amount", "arrears_amount", "admission_amount"):
+            value = getattr(req, field)
+            if value is not None and value < 0:
+                raise HTTPException(status_code=422, detail=f"{field} cannot be negative")
+        req.amount_due = round(req.amount_due, 2)
+        req.base_amount = round(
+            req.amount_due if req.base_amount is None else req.base_amount, 2
+        )
+        req.arrears_amount = round(req.arrears_amount or 0.0, 2)
+        req.admission_amount = round(req.admission_amount or 0.0, 2)
+        component_total = round(
+            req.base_amount + req.arrears_amount + req.admission_amount, 2
+        )
+        if abs(component_total - req.amount_due) > 0.01:
+            raise HTTPException(
+                status_code=422,
+                detail="amount_due must equal base_amount + arrears_amount + admission_amount",
+            )
+
     existing_records = session.exec(
         select(FeeRecord).where(
             FeeRecord.student_id.in_(student_ids),
-            FeeRecord.fee_month.in_(fee_months)
+            FeeRecord.fee_month.in_([r.fee_month for r in records]),
         )
     ).all()
-
     existing_map = {(r.student_id, r.fee_month): r for r in existing_records}
-    
+
+    created = updated = skipped_paid = 0
     for req in records:
-        req.amount_due = round(req.amount_due, 2)
         existing = existing_map.get((req.student_id, req.fee_month))
+        if existing and existing.status == "paid":
+            skipped_paid += 1
+            continue
 
         if existing:
-            # Overwrite amount_due if it's currently unpaid
-            if existing.status == "unpaid":
-                existing.amount_due = req.amount_due
-                session.add(existing)
-                updated += 1
+            record = existing
+            record.amount_due = req.amount_due
+            record.base_amount = req.base_amount
+            record.arrears_amount = req.arrears_amount
+            record.admission_amount = req.admission_amount
+            record.status = "unpaid"
+            updated += 1
         else:
-            new_rec = FeeRecord(
+            record = FeeRecord(
                 student_id=req.student_id,
                 fee_month=req.fee_month,
                 amount_due=req.amount_due,
-                status="unpaid"
+                base_amount=req.base_amount,
+                arrears_amount=req.arrears_amount,
+                admission_amount=req.admission_amount,
+                status="unpaid",
             )
-            session.add(new_rec)
-            
-            # log
-            log = HistoryLog(
-                student_id=req.student_id,
-                event_text=f"Batch generated `{req.fee_month}` challan for Rs.{req.amount_due:,.2f}."
-            )
-            session.add(log)
             created += 1
+            session.add(HistoryLog(
+                student_id=req.student_id,
+                event_text=f"Batch generated `{req.fee_month}` challan for Rs.{req.amount_due:,.2f}.",
+            ))
+        session.add(record)
+
+        # Older unpaid monthly records are now represented inside this
+        # challan's arrears_amount. Supersede them so they are not
+        # charged again. The synthetic admission-balance record is kept
+        # separate because admission_amount tracks that component.
+        if req.arrears_amount > 0 or req.admission_amount > 0:
+            older = session.exec(
+                select(FeeRecord).where(
+                    FeeRecord.student_id == req.student_id,
+                    FeeRecord.status == "unpaid",
+                    FeeRecord.fee_month != req.fee_month,
+                    FeeRecord.fee_month != "Initial Admission Balance",
+                )
+            ).all()
+            for old in older:
+                if old is not record:
+                    old.status = "superseded"
+                    session.add(old)
 
     session.commit()
-    return {"message": f"Saved {created} new records, updated {updated} existing."}
+    return {
+        "message": f"Saved {created} new records, updated {updated} existing.",
+        "created": created,
+        "updated": updated,
+        "skipped_paid": skipped_paid,
+    }
 
 
 @router.put("/records/{record_id}/toggle-status", response_model=FeeRecordRead)
@@ -174,41 +305,51 @@ def toggle_fee_status(
     payment_method: Optional[str] = Query(None, description="'Cash' or 'Bank'"),
     cleared_date: Optional[str] = Query(None, description="YYYY-MM-DD"),
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_admin),
 ):
     record = session.get(FeeRecord, record_id)
     if not record:
         raise HTTPException(status_code=404, detail="Fee record not found")
+    if record.status == "superseded":
+        raise HTTPException(
+            status_code=409,
+            detail="This fee was rolled into a later challan and cannot be marked paid separately",
+        )
     if cleared_date is not None:
-        try:
-            date.fromisoformat(cleared_date)
-        except ValueError:
-            raise HTTPException(
-                status_code=422,
-                detail="cleared_date must be a valid date in YYYY-MM-DD format",
-            )
+        _validate_iso_date(cleared_date, "cleared_date")
 
+    student = session.get(Student, record.student_id)
     if record.status == "unpaid":
+        method = _normalise_method(payment_method)
         now = datetime.now(timezone.utc)
         record.status = "paid"
         record.cleared_at = now
-        record.payment_method = payment_method  # Store Cash or Bank
-        record.cleared_date = cleared_date or now.strftime("%Y-%m-%d")
-        action = f"PAID ({payment_method or 'unspecified'})"
+        record.payment_method = method
+        record.cleared_date = cleared_date or _today_pakistan()
+        action = f"PAID ({method})"
+        # Admission money collected inside a monthly challan must reduce
+        # the admission balance, otherwise clearance charges it again.
+        if student and (record.admission_amount or 0) > 0:
+            student.challan_amount_paid = round(
+                (student.challan_amount_paid or 0.0) + record.admission_amount, 2
+            )
+            session.add(student)
     else:
         record.status = "unpaid"
         record.cleared_at = None
-        record.payment_method = None  # Clear payment method when marking unpaid
+        record.payment_method = None
         record.cleared_date = None
         action = "UNPAID"
+        if student and (record.admission_amount or 0) > 0:
+            student.challan_amount_paid = round(
+                max(0.0, (student.challan_amount_paid or 0.0) - record.admission_amount), 2
+            )
+            session.add(student)
 
-    # Log history
-    log = HistoryLog(
+    session.add(HistoryLog(
         student_id=record.student_id,
-        event_text=f"Fee for {record.fee_month} marked as {action}."
-    )
-    session.add(log)
-
+        event_text=f"Fee for {record.fee_month} marked as {action}.",
+    ))
     session.add(record)
     session.commit()
     session.refresh(record)
@@ -219,37 +360,44 @@ def toggle_fee_status(
 def record_daily_slip_print(
     req: RecordDailySlipRequest,
     session: Session = Depends(get_session),
-    role: str = Depends(verify_credentials)
+    role: str = Depends(verify_admin),
 ):
-    """
-    Called when an admin prints a Daily Cash or Bank slip.
-    Upserts a DailySlip entry so the Director Dashboard is immediately updated with official slip print status.
-    """
-    statement = select(DailySlip).where(
-        DailySlip.slip_date == req.slip_date,
-        DailySlip.payment_method == req.payment_method
-    )
-    existing = session.exec(statement).first()
-    now = datetime.now(timezone.utc)
+    """Record a printed daily Cash/Bank slip with server-calculated totals."""
+    _validate_iso_date(req.slip_date, "slip_date")
+    method = _normalise_method(req.payment_method)
 
+    paid = session.exec(
+        select(FeeRecord).where(
+            FeeRecord.status == "paid",
+            FeeRecord.cleared_date == req.slip_date,
+            FeeRecord.payment_method == method,
+        )
+    ).all()
+    total = round(sum(r.amount_due for r in paid), 2)
+
+    existing = session.exec(
+        select(DailySlip).where(
+            DailySlip.slip_date == req.slip_date,
+            DailySlip.payment_method == method,
+        )
+    ).first()
+    now = datetime.now(timezone.utc)
     if existing:
-        existing.total_amount = req.total_amount
-        existing.record_count = req.record_count
+        existing.total_amount = total
+        existing.record_count = len(paid)
         existing.printed_by = role
         existing.printed_at = now
-        session.add(existing)
         slip = existing
     else:
         slip = DailySlip(
             slip_date=req.slip_date,
-            payment_method=req.payment_method,
-            total_amount=req.total_amount,
-            record_count=req.record_count,
+            payment_method=method,
+            total_amount=total,
+            record_count=len(paid),
             printed_by=role,
-            printed_at=now
+            printed_at=now,
         )
-        session.add(slip)
-
+    session.add(slip)
     session.commit()
     session.refresh(slip)
     return slip
@@ -259,69 +407,55 @@ def record_daily_slip_print(
 def get_daily_slips(
     date: Optional[str] = None,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_read_access),
 ):
-    """
-    Get daily slip print history, optionally filtered by date (YYYY-MM-DD).
-    """
+    if date:
+        _validate_iso_date(date, "date")
     statement = select(DailySlip)
     if date:
         statement = statement.where(DailySlip.slip_date == date)
     return session.exec(statement.order_by(DailySlip.printed_at.desc())).all()
 
 
-
 @router.get("/students/{student_id}/arrears", response_model=dict)
 def get_student_arrears(
     student_id: int,
-    current_month: str, # The month we are generating challans for, to exclude it from arrears
+    current_month: str,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_read_access),
 ):
-    """
-    Calculate arrears: Sum of all unpaid fee records excluding the current_month.
-    """
+    """Arrears to print on the current month challan, counted once."""
     student = session.get(Student, student_id)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
 
-    # Fetch unpaid records
-    statement = select(FeeRecord).where(
-        FeeRecord.student_id == student_id,
-        FeeRecord.status == "unpaid",
-        FeeRecord.fee_month != current_month
+    records = session.exec(
+        select(FeeRecord).where(
+            FeeRecord.student_id == student_id,
+            FeeRecord.status == "unpaid",
+            FeeRecord.fee_month != current_month,
+            FeeRecord.fee_month != "Initial Admission Balance",
+        )
+    ).all()
+    # Split old records into their monthly and admission components.
+    # Counting the full amount_due as monthly arrears would move the
+    # admission component into arrears_amount on the next challan, so
+    # paying that challan would not credit the admission balance and
+    # certificate clearance would charge the admission money again.
+    rolled_admission = round(sum(r.admission_amount or 0.0 for r in records), 2)
+    monthly_arrears = round(
+        sum(r.amount_due - (r.admission_amount or 0.0) for r in records), 2
     )
-    records = session.exec(statement).all()
-    monthly_arrears = sum(r.amount_due for r in records)
-
-    # Calculate Admission Fee balance if challan data exists
-    admission_arrears = 0.0
-    if student.challan_monthly_fee is not None:
-        mf = student.challan_monthly_fee or 0.0
-        sw = mf * (student.challan_scholarship_pct or 0.0) / 100
-        sib = mf * (student.challan_sibling_discount_pct or 0.0) / 100
-        orp = mf * (student.challan_orphan_discount_pct or 0.0) / 100
-        mf_net = max(0.0, mf - sw - sib - orp)
-
-        af = student.challan_admission_fee or 0.0
-        asw = af * (student.challan_admission_scholarship_pct or 0.0) / 100
-        af_net = max(0.0, af - asw)
-
-        sec = student.challan_security or 0.0
-        sec_sw = sec * (student.challan_security_scholarship_pct or 0.0) / 100
-        sec_net = max(0.0, sec - sec_sw)
-
-        total_fee = mf_net + af_net + (student.challan_annual_fee or 0.0) + sec_net + (student.challan_other_dues or 0.0)
-        paid = student.challan_amount_paid or 0.0
-        admission_arrears = max(0.0, total_fee - paid)
-
-    total_arrears = round(monthly_arrears + admission_arrears, 2)
-    months_pending = [r.fee_month for r in records]
+    admission_arrears = round(
+        max(0.0, admission_balance(student)), 2
+    )
 
     return {
         "student_id": student.id,
-        "arrears_amount": total_arrears,
-        "months_pending": months_pending
+        "arrears_amount": round(monthly_arrears + admission_arrears, 2),
+        "monthly_arrears": monthly_arrears,
+        "admission_arrears": admission_arrears,
+        "months_pending": [r.fee_month for r in records],
     }
 
 
@@ -329,15 +463,13 @@ def get_student_arrears(
 def get_student_fee_history(
     student_id: int,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_read_access),
 ):
-    """
-    Get all fee records for a specific student (complete fee payment history).
-    """
     student = session.get(Student, student_id)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
-
-    statement = select(FeeRecord).where(FeeRecord.student_id == student_id)
-    records = session.exec(statement).all()
-    return records
+    return session.exec(
+        select(FeeRecord)
+        .where(FeeRecord.student_id == student_id)
+        .order_by(FeeRecord.id)
+    ).all()
