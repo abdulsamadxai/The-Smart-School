@@ -5,13 +5,24 @@ from dotenv import load_dotenv
 load_dotenv()
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./school_admissions.db")
+# Some hosts still provide the legacy postgres:// scheme, which
+# SQLAlchemy 2 no longer accepts.
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
 
-# SQLite: allow cross-thread access (FastAPI uses thread pool workers)
+# SQLite: allow cross-thread access (FastAPI uses thread pool workers).
+# Postgres/Supabase: pre-ping avoids handing out connections dropped by
+# the pooler while the free-tier backend was asleep.
 connect_args = {}
+engine_kwargs = {}
 if DATABASE_URL.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
+else:
+    engine_kwargs = {"pool_pre_ping": True, "pool_recycle": 1800}
 
-engine = create_engine(DATABASE_URL, echo=False, connect_args=connect_args)
+engine = create_engine(
+    DATABASE_URL, echo=False, connect_args=connect_args, **engine_kwargs
+)
 
 # Columns added after the first release. create_all() only creates missing
 # tables, never alters existing ones, so an older database is missing these
@@ -58,8 +69,49 @@ BACKFILL_COLUMNS = {
         "cleared_date": "VARCHAR",
         "invoice_id": "VARCHAR",
         "cleared_at": "TIMESTAMP",
+        "base_amount": "DOUBLE PRECISION DEFAULT 0",
+        "arrears_amount": "DOUBLE PRECISION DEFAULT 0",
+        "admission_amount": "DOUBLE PRECISION DEFAULT 0",
+    },
+    "daily_slips": {
+        "slip_date": "VARCHAR",
+        "payment_method": "VARCHAR",
+        "total_amount": "DOUBLE PRECISION DEFAULT 0",
+        "record_count": "INTEGER DEFAULT 0",
+        "printed_by": "VARCHAR",
+        "printed_at": "TIMESTAMP",
     },
 }
+
+# Indexes/unique constraints create_all() cannot add to tables that
+# already exist. Each statement is idempotent. Unique indexes are only
+# created when existing data has no duplicates; duplicates are reported
+# in the log instead of silently deleting or merging school records.
+INDEX_STATEMENTS = [
+    "CREATE INDEX IF NOT EXISTS ix_students_stage ON students (stage)",
+    "CREATE INDEX IF NOT EXISTS ix_students_class_applied_for ON students (class_applied_for)",
+    "CREATE INDEX IF NOT EXISTS ix_fee_records_student_id ON fee_records (student_id)",
+    "CREATE INDEX IF NOT EXISTS ix_fee_records_fee_month ON fee_records (fee_month)",
+    "CREATE INDEX IF NOT EXISTS ix_fee_records_status ON fee_records (status)",
+    "CREATE INDEX IF NOT EXISTS ix_fee_records_cleared_date ON fee_records (cleared_date)",
+    "CREATE INDEX IF NOT EXISTS ix_history_logs_student_id ON history_logs (student_id)",
+    "CREATE INDEX IF NOT EXISTS ix_daily_slips_slip_date ON daily_slips (slip_date)",
+    "CREATE INDEX IF NOT EXISTS ix_daily_slips_payment_method ON daily_slips (payment_method)",
+]
+UNIQUE_INDEX_STATEMENTS = [
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_student_gr_number ON students (gr_number)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_fee_student_month ON fee_records (student_id, fee_month)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_daily_slip_date_method ON daily_slips (slip_date, payment_method)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_criteria_class_name ON criteria_settings (class_name)",
+]
+EXPECTED_TABLES = {
+    "students",
+    "fee_records",
+    "history_logs",
+    "criteria_settings",
+    "daily_slips",
+}
+
 
 
 def _backfill_columns():
@@ -148,9 +200,49 @@ def _sqlite_rebuild_students(conn):
         raise
 
 
+def _ensure_indexes():
+    from sqlalchemy import inspect, text
+
+    tables = set(inspect(engine).get_table_names())
+    with engine.begin() as conn:
+        for statement in INDEX_STATEMENTS:
+            table = statement.split(" ON ")[1].split(" ")[0]
+            if table in tables:
+                conn.execute(text(statement))
+    for statement in UNIQUE_INDEX_STATEMENTS:
+        table = statement.split(" ON ")[1].split(" ")[0]
+        if table not in tables:
+            continue
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(statement))
+        except Exception as e:
+            # Duplicate legacy rows must be cleaned by a person; booting
+            # with a loud log is safer than deleting financial records.
+            print(f"Migration notice: could not create unique index on {table}: {e}")
+
+
 def create_db_and_tables():
+    # Import models explicitly. Previously table creation depended on a
+    # router having imported models first; if that import order changed,
+    # create_all() would silently create nothing. This is also how an
+    # older deployed database can be missing daily_slips: the running
+    # code predated that model, and no migration created it afterwards.
+    import models  # noqa: F401
+
     SQLModel.metadata.create_all(engine)
     _backfill_columns()
+    _ensure_indexes()
+
+    from sqlalchemy import inspect
+
+    tables = set(inspect(engine).get_table_names())
+    missing = EXPECTED_TABLES - tables
+    if missing:
+        raise RuntimeError(
+            "Database schema is incomplete; missing tables: "
+            + ", ".join(sorted(missing))
+        )
 
 
 def get_session():
