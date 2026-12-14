@@ -38,6 +38,9 @@ class CriteriaSettingBase(SQLModel):
 
 class CriteriaSetting(CriteriaSettingBase, table=True):
     __tablename__ = "criteria_settings"
+    __table_args__ = (
+        UniqueConstraint("class_name", name="uq_criteria_class_name"),
+    )
     id: Optional[int] = Field(default=None, primary_key=True)
 
 
@@ -206,7 +209,16 @@ class StudentDetail(StudentRead):
 class FeeRecordBase(SQLModel):
     fee_month: str = Field(index=True)
     amount_due: float
-    status: str = Field(default="unpaid", index=True)  # "paid" or "unpaid"
+    # Breakdown of amount_due. A monthly challan consolidates the current
+    # month, previous unpaid monthly arrears, and any admission balance
+    # into one payable record. Keeping the components prevents the same
+    # arrears being counted again in later months or at certificate
+    # clearance. Older rows default to 0 and are treated as base amount.
+    base_amount: float = 0.0
+    arrears_amount: float = 0.0
+    admission_amount: float = 0.0
+    # "unpaid", "paid", or "superseded" (rolled into a later challan).
+    status: str = Field(default="unpaid", index=True)
     payment_method: Optional[str] = None  # "Cash" or "Bank" (set when paid)
     cleared_date: Optional[str] = Field(default=None, index=True)  # YYYY-MM-DD
     invoice_id: Optional[str] = None  # e.g. "ADM-CLR-<student_id>-<ts>" for admission balances
