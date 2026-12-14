@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select, func
 from database import get_session
 from auth import verify_director
 from models import Student, StageEnum, FeeRecord, DailySlip
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from typing import Optional
 
 router = APIRouter(prefix="/director", tags=["Director"])
@@ -38,8 +39,12 @@ def get_director_stats(
     total_security = sums[1] if sums and sums[1] else 0.0
     total_annual_fee = sums[2] if sums and sums[2] else 0.0
 
-    today = date.today()
+    today = datetime.now(ZoneInfo("Asia/Karachi")).date()
     target_date = date_str or today.strftime("%Y-%m-%d")
+    try:
+        date.fromisoformat(target_date)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="date must be YYYY-MM-DD")
 
     month_names = [
         "January", "February", "March", "April", "May", "June",
