@@ -8,6 +8,7 @@ import ScheduleTestModal from '../components/ScheduleTestModal'
 import ScoreEntryModal from '../components/ScoreEntryModal'
 import DecisionModal from '../components/DecisionModal'
 import JoiningModal from '../components/JoiningModal'
+import ConfirmModal from '../components/ConfirmModal'
 import styles from './Dashboard.module.css'
 
 const STAT_CARDS = [
@@ -34,6 +35,7 @@ export default function Dashboard() {
     const [showRegister, setShowRegister] = useState(false)
     const [actionModal, setActionModal] = useState(null) // { type, student }
     const [exporting, setExporting] = useState(false)
+    const [pendingDelete, setPendingDelete] = useState(null)
     const readOnly = isReadOnly()
 
     const fetchAll = useCallback(async () => {
@@ -108,17 +110,20 @@ export default function Dashboard() {
         fetchAll()
     }, [closeAction, fetchAll])
 
-    const handleDelete = useCallback(async (student) => {
-        if (!window.confirm(`Are you sure you want to completely delete the record for ${student.name}?`)) return
+    const handleDelete = useCallback((student) => setPendingDelete(student), [])
+
+    const confirmDelete = useCallback(async () => {
+        const student = pendingDelete
         try {
             const tid = toast.loading('Deleting...')
             await api.delete(`/students/${student.id}`)
             toast.success('Record deleted successfully!', { id: tid })
+            setPendingDelete(null)
             fetchAll()
         } catch (e) {
             toast.error(e?.response?.data?.detail || 'Failed to delete record')
         }
-    }, [fetchAll])
+    }, [pendingDelete, fetchAll])
 
     const handleExport = useCallback(async () => {
         setExporting(true)
@@ -219,6 +224,15 @@ export default function Dashboard() {
             )}
 
             {/* ---- Modals ---- */}
+            {pendingDelete && (
+                <ConfirmModal
+                    title="Delete Student Record"
+                    message={`Completely delete the record for ${pendingDelete.name}, including fee records and history? This cannot be undone.`}
+                    confirmLabel="Delete Student"
+                    onConfirm={confirmDelete}
+                    onCancel={() => setPendingDelete(null)}
+                />
+            )}
             {!readOnly && showRegister && (
                 <RegisterModal onClose={() => setShowRegister(false)} onSuccess={() => { setShowRegister(false); fetchAll() }} />
             )}
