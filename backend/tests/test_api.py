@@ -327,3 +327,73 @@ def test_admission_component_survives_second_month_roll():
 
         clearance = c.get(f"/certificates/student/{sid}/clearance", auth=ADMIN).json()
         assert clearance["total_arrears"] == 0, clearance
+
+
+def test_superseded_hidden_and_cleanup_paths():
+    """Live Admin regressions: superseded December record must not appear
+    as an actionable unpaid invoice, regenerating it must not revive it,
+    and delete criteria / delete student cleanup must work."""
+    with client() as c:
+        # Criteria delete cleanup.
+        r = c.post("/criteria", auth=ADMIN, json={
+            "class_name": "Delete Me Class", "min_age_years": 5, "max_age_years": 8,
+        })
+        assert r.status_code == 201, r.text
+        cid = r.json()["id"]
+        assert c.delete(f"/criteria/{cid}", auth=ADMIN).status_code == 204
+        assert all(x["id"] != cid for x in c.get("/criteria", auth=ADMIN).json())
+
+        # Student with Dec Rs.100 rolled into Jan, Jan paid.
+        r = c.post("/students", auth=ADMIN, json={
+            "name": "Cleanup Student", "class_applied_for": "Grade 1",
+            "date_of_birth": "2019-01-15", "parent_relation": "Father",
+            "parent_name": "Cleanup Father", "father_contact_number": "0300-1111111",
+        })
+        assert r.status_code == 201, r.text
+        sid = r.json()["id"]
+        c.patch(f"/students/{sid}/schedule-test", auth=ADMIN,
+                json={"test_date": "2026-12-20", "test_time": "10:00"})
+        c.patch(f"/students/{sid}/enter-score", auth=ADMIN, json={
+            "score_total_obtained": 80, "score_total_possible": 100})
+        c.patch(f"/students/{sid}/decide", auth=ADMIN, json={"decision": "admitted"})
+        c.patch(f"/students/{sid}/confirm-joining", auth=ADMIN,
+                json={"joined": True, "not_joined_reason": None})
+        assert c.post("/fees/batch-save", auth=ADMIN, json=[{
+            "student_id": sid, "fee_month": "December 2026",
+            "amount_due": 100, "base_amount": 100,
+            "arrears_amount": 0, "admission_amount": 0}]).status_code == 200
+        assert c.post("/fees/batch-save", auth=ADMIN, json=[{
+            "student_id": sid, "fee_month": "January 2027",
+            "amount_due": 200, "base_amount": 100,
+            "arrears_amount": 100, "admission_amount": 0}]).status_code == 200
+
+        # December list excludes the superseded row by default.
+        dec = c.get("/fees/records", params={"month": "December 2026"}, auth=ADMIN).json()
+        assert all(x["student_id"] != sid for x in dec), dec
+        dec_all = c.get("/fees/records", params={
+            "month": "December 2026", "include_superseded": True}, auth=ADMIN).json()
+        mine = [x for x in dec_all if x["student_id"] == sid]
+        assert len(mine) == 1 and mine[0]["status"] == "superseded"
+        # Toggle on superseded is a clear 409, not a generic failure.
+        r = c.put(f"/fees/records/{mine[0]['id']}/toggle-status",
+                  params={"payment_method": "Cash"}, auth=ADMIN)
+        assert r.status_code == 409
+        assert "later challan" in r.json()["detail"]
+        # Regenerating December must not revive the superseded row.
+        r = c.post("/fees/batch-save", auth=ADMIN, json=[{
+            "student_id": sid, "fee_month": "December 2026",
+            "amount_due": 100, "base_amount": 100,
+            "arrears_amount": 0, "admission_amount": 0}])
+        assert r.status_code == 200 and r.json()["skipped_superseded"] == 1, r.text
+
+        jan = [x for x in c.get("/fees/records", params={"month": "January 2027"}, auth=ADMIN).json()
+               if x["student_id"] == sid][0]
+        assert c.put(f"/fees/records/{jan['id']}/toggle-status",
+                     params={"payment_method": "Cash"}, auth=ADMIN).status_code == 200
+
+        # Delete student cascades fee records and history.
+        assert c.delete(f"/students/{sid}", auth=ADMIN).status_code == 200
+        assert c.get(f"/students/{sid}", auth=ADMIN).status_code == 404
+        assert c.get(f"/fees/students/{sid}/fee-history", auth=ADMIN).status_code == 404
+        remaining = c.get("/fees/records", params={"include_superseded": True}, auth=ADMIN).json()
+        assert all(x["student_id"] != sid for x in remaining)
