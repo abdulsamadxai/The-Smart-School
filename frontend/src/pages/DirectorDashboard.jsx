@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'react-hot-toast'
-import api, { recordDailySlipPrint } from '../api/client'
+import api from '../api/client'
 import styles from './DirectorDashboard.module.css'
 
 const formatCurrency = (val) =>
     `Rs. ${Number(val || 0).toLocaleString('en-PK')}`
 
 const getLocalDateStr = (d = new Date()) => {
-    return d.toLocaleDateString('en-CA') // YYYY-MM-DD
+    return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' }) // YYYY-MM-DD
 }
 
 function StatCard({ icon, badge, label, value, sub, color, bgGradient, borderColor }) {
@@ -270,21 +270,8 @@ export default function DirectorDashboard() {
         `)
         win.document.close()
 
-        // Record the print so the slip shows as PRINTED (with who printed it)
-        // instead of staying "PENDING OFFICIAL ADMIN PRINT" forever.
-        try {
-            await recordDailySlipPrint({
-                slip_date: selectedDate,
-                payment_method: method,
-                total_amount: total,
-                record_count: records.length,
-            })
-            loadStats(selectedDate, false)
-        } catch {
-            // The slip already printed; only its recorded status is missing.
-            toast.error('Slip printed, but the print record could not be saved')
-        }
-    }, [stats, selectedDate, loadStats])
+        // Director is read-only: viewing/printing this slip records nothing.
+    }, [stats, selectedDate])
 
     // Filtered daily transaction rows
     const filteredDailyRecords = useMemo(() => {
@@ -821,9 +808,9 @@ const StatsCards = React.memo(({ stats, printDailySlip, dailyTotalCombined, cash
                                                 gap: '0.35rem',
                                                 boxShadow: stats.daily_cash?.count ? '0 2px 6px rgba(21,128,61,0.25)' : 'none'
                                             }}
-                                            title="Preview and print official daily cash slip"
+                                            title="View daily cash slip (read-only)"
                                         >
-                                            🖨️ View / Print Slip
+                                            👁️ View Slip
                                         </button>
                                     </div>
 
@@ -910,9 +897,9 @@ const StatsCards = React.memo(({ stats, printDailySlip, dailyTotalCombined, cash
                                                 gap: '0.35rem',
                                                 boxShadow: stats.daily_bank?.count ? '0 2px 6px rgba(29,78,216,0.25)' : 'none'
                                             }}
-                                            title="Preview and print official daily bank slip"
+                                            title="View daily bank slip (read-only)"
                                         >
-                                            🖨️ View / Print Slip
+                                            👁️ View Slip
                                         </button>
                                     </div>
 
