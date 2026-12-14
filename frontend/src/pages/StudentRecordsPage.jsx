@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import api, { isReadOnly } from '../api/client'
 import { toast } from 'react-hot-toast'
 import styles from './ChallansPage.module.css'
+import ConfirmModal from '../components/ConfirmModal'
 
 const dash = (v) => v || '—'
 
@@ -14,6 +15,8 @@ export default function StudentRecordsPage() {
     const [fullDetail, setFullDetail] = useState(null) // full student detail including history_logs
     const [feeHistory, setFeeHistory] = useState([])
     const [historyLoading, setHistoryLoading] = useState(false)
+    const [pendingDelete, setPendingDelete] = useState(null)
+    const [confirmingPromote, setConfirmingPromote] = useState(false)
     const readOnly = isReadOnly()
 
     function loadStudents() {
@@ -63,14 +66,12 @@ export default function StudentRecordsPage() {
     }
 
     async function handlePromoteAll() {
-        if (!window.confirm("Are you sure you want to promote ALL admitted students to their next class? This action cannot be easily undone.")) {
-            return
-        }
 
         try {
             const tid = toast.loading('Promoting students...')
             const res = await api.post(`/students/promote-all`)
             toast.success(`Promotion complete! ${res.data.promoted} promoted, ${res.data.graduated} graduated.`, { id: tid })
+            setConfirmingPromote(false)
             loadStudents()
         } catch (e) {
             toast.error(e?.response?.data?.detail || 'Failed to promote students')
@@ -78,12 +79,13 @@ export default function StudentRecordsPage() {
     }
 
 
-    async function handleDelete(student) {
-        if (!window.confirm(`Are you sure you want to completely delete the record for ${student.name}?`)) return
+    async function handleDelete() {
+        const student = pendingDelete
         try {
             const tid = toast.loading('Deleting...')
             await api.delete(`/students/${student.id}`)
             toast.success('Record deleted successfully!', { id: tid })
+            setPendingDelete(null)
             closeModal()
             loadStudents()
         } catch (e) {
@@ -98,6 +100,7 @@ export default function StudentRecordsPage() {
     }
 
     const s = fullDetail || selectedStudent || {}
+    const activeFeeHistory = feeHistory.filter(r => r.status !== 'superseded')
     const paidTotal = feeHistory.filter(r => r.status === 'paid').reduce((sum, r) => sum + r.amount_due, 0)
     const unpaidTotal = feeHistory.filter(r => r.status === 'unpaid').reduce((sum, r) => sum + r.amount_due, 0)
 
@@ -145,7 +148,7 @@ export default function StudentRecordsPage() {
                     </div>
                     {!readOnly && <div>
                         <button
-                            onClick={handlePromoteAll}
+                            onClick={() => setConfirmingPromote(true)}
                             style={{
                                 padding: '0.8rem 1.5rem',
                                 background: 'var(--brand-red)',
@@ -220,7 +223,7 @@ export default function StudentRecordsPage() {
                                                 fontWeight: 600,
                                                 fontSize: '0.8rem',
                                                 marginLeft: '0.5rem'
-                                            }} onClick={e => { e.stopPropagation(); handleDelete(st) }}>
+                                            }} onClick={e => { e.stopPropagation(); setPendingDelete(st) }}>
                                                 Delete
                                             </button>}
                                         </td>
@@ -230,6 +233,25 @@ export default function StudentRecordsPage() {
                         </table>
                     </div>
                 </div>
+            )}
+
+            {confirmingPromote && (
+                <ConfirmModal
+                    title="Promote All Students"
+                    message="Promote ALL admitted students to their next class? Grade 10 students will graduate. This cannot be easily undone."
+                    confirmLabel="Promote Students"
+                    onConfirm={handlePromoteAll}
+                    onCancel={() => setConfirmingPromote(false)}
+                />
+            )}
+            {pendingDelete && (
+                <ConfirmModal
+                    title="Delete Student Record"
+                    message={`Completely delete the record for ${pendingDelete.name}, including fee records and history? This cannot be undone.`}
+                    confirmLabel="Delete Student"
+                    onConfirm={handleDelete}
+                    onCancel={() => setPendingDelete(null)}
+                />
             )}
 
             {/* ─── Student Detail Modal ─── */}
@@ -267,7 +289,7 @@ export default function StudentRecordsPage() {
                                 }}>
                                     Close ✖
                                 </button>
-                                {!readOnly && <button onClick={() => handleDelete(s)} style={{
+                                {!readOnly && <button onClick={() => setPendingDelete(s)} style={{
                                     background: 'var(--brand-red)', border: 'none',
                                     padding: '9px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, color: 'white', marginLeft: '0.5rem'
                                 }}>
@@ -365,7 +387,7 @@ export default function StudentRecordsPage() {
 
                                 {/* ── Section 5: Fee Summary ── */}
                                 <div className={styles.feeSummaryGrid}>
-                                    <StatCard label="Total Months on Record" value={feeHistory.length} color="var(--text-primary)" />
+                                    <StatCard label="Total Months on Record" value={activeFeeHistory.length} color="var(--text-primary)" />
                                     <StatCard label="Total Paid" value={`Rs. ${paidTotal.toLocaleString()}`} color="#10b981" />
                                     <StatCard label="Total Due (Arrears)" value={`Rs. ${unpaidTotal.toLocaleString()}`} color="var(--brand-red)" />
                                 </div>
@@ -395,7 +417,9 @@ export default function StudentRecordsPage() {
                                                             <td style={{ padding: '0.6rem 0.8rem', textAlign: 'center' }}>
                                                                 {r.status === 'paid'
                                                                     ? <span style={{ padding: '3px 10px', background: '#10b981', color: '#fff', borderRadius: '12px', fontWeight: 700, fontSize: '0.75rem' }}>PAID ✔</span>
-                                                                    : <span style={{ padding: '3px 10px', background: 'var(--brand-red)', color: '#fff', borderRadius: '12px', fontWeight: 700, fontSize: '0.75rem' }}>UNPAID</span>
+                                                                    : r.status === 'superseded'
+                                                                        ? <span style={{ padding: '3px 10px', background: '#6b7280', color: '#fff', borderRadius: '12px', fontWeight: 700, fontSize: '0.75rem' }}>ROLLED INTO LATER CHALLAN</span>
+                                                                        : <span style={{ padding: '3px 10px', background: 'var(--brand-red)', color: '#fff', borderRadius: '12px', fontWeight: 700, fontSize: '0.75rem' }}>UNPAID</span>
                                                                 }
                                                             </td>
                                                             <td style={{ padding: '0.6rem 0.8rem', textAlign: 'right', color: 'var(--text-muted)', fontSize: '0.8rem' }}>

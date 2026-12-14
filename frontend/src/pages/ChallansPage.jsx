@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
+import { printElement } from '../utils/print'
 import toast from 'react-hot-toast'
 import { getStudents, isReadOnly } from '../api/client'
 import api from '../api/client'
@@ -12,6 +13,7 @@ export default function ChallansPage() {
     const readOnly = isReadOnly()
     const [students, setStudents] = useState([])
     const [loading, setLoading] = useState(true)
+    const printAreaRef = useRef(null)
 
     const [form, setForm] = useState({
         studentId: '',
@@ -161,7 +163,7 @@ export default function ChallansPage() {
 
             // Delay print slightly to allow toast to render & avoid cancelling network requests in some browsers
             setTimeout(() => {
-                window.print()
+                printElement(printAreaRef.current, 'Admission Fee Receipt')
             }, 500)
         } catch (error) {
             console.error("Save Challan Error:", error)
@@ -379,7 +381,7 @@ export default function ChallansPage() {
             </div>
 
             {/* Hidden Printable Area */}
-            <div className="print-mode" style={{ display: 'none' }}>
+            <div className="print-mode" style={{ display: 'none' }} ref={printAreaRef}>
                 <ReceiptPrint form={printForm} />
             </div>
             <style>{`

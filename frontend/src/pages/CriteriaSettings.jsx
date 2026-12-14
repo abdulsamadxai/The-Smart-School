@@ -2,12 +2,14 @@ import { useState, useEffect } from 'react'
 import toast from 'react-hot-toast'
 import { getCriteria, createCriterion, updateCriterion, deleteCriterion, isReadOnly } from '../api/client'
 import styles from './CriteriaSettings.module.css'
+import ConfirmModal from '../components/ConfirmModal'
 
 export default function CriteriaSettings() {
     const [rules, setRules] = useState([])
     const [loading, setLoading] = useState(true)
     const [editing, setEditing] = useState(null)  // { id | null if new, class_name, min, max }
     const [saving, setSaving] = useState(false)
+    const [pendingDelete, setPendingDelete] = useState(null)
     const readOnly = isReadOnly()
 
     async function fetchRules() {
@@ -53,11 +55,12 @@ export default function CriteriaSettings() {
         } finally { setSaving(false) }
     }
 
-    async function deleteRule(id, name) {
-        if (!window.confirm(`Delete rule for "${name}"?`)) return
+    async function deleteRule() {
+        const { id, name } = pendingDelete
         try {
             await deleteCriterion(id)
             toast.success(`Rule for "${name}" deleted`)
+            setPendingDelete(null)
             fetchRules()
         } catch { toast.error('Delete failed') }
     }
@@ -107,7 +110,7 @@ export default function CriteriaSettings() {
                                             {readOnly ? <span style={{ color: 'var(--text-muted)' }}>View only</span> : (
                                                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                                                     <button className="btn btn-ghost btn-sm" onClick={() => startEdit(r)}>Edit</button>
-                                                    <button className="btn btn-red btn-sm" onClick={() => deleteRule(r.id, r.class_name)}>Delete</button>
+                                                    <button className="btn btn-red btn-sm" onClick={() => setPendingDelete({ id: r.id, name: r.class_name })}>Delete</button>
                                                 </div>
                                             )}
                                         </td>
@@ -117,6 +120,16 @@ export default function CriteriaSettings() {
                         </table>
                     )}
                 </div>
+            )}
+
+            {pendingDelete && (
+                <ConfirmModal
+                    title="Delete Criteria Rule"
+                    message={`Delete the age rule for "${pendingDelete.name}"? New registrations for this class will no longer be checked automatically.`}
+                    confirmLabel="Delete Rule"
+                    onConfirm={deleteRule}
+                    onCancel={() => setPendingDelete(null)}
+                />
             )}
 
             {/* ---- Edit / Add Modal ---- */}
