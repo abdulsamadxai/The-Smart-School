@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import api from '../api/client'
+import api, { isReadOnly } from '../api/client'
 import { toast } from 'react-hot-toast'
 import MonthlyChallanPrint from '../components/MonthlyChallanPrint'
 import styles from './ChallansPage.module.css'
@@ -8,6 +8,7 @@ const CLASS_ORDER = ['Playgroup', 'Nursery', 'Prep', 'Grade 1', 'Grade 2', 'Grad
     'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Grade 9', 'Grade 10']
 
 export default function MonthlyChallansPage() {
+    const readOnly = isReadOnly()
     const [loading, setLoading] = useState(true)
     const [allStudents, setAllStudents] = useState([])
     const [selectedClass, setSelectedClass] = useState('')
@@ -73,20 +74,18 @@ export default function MonthlyChallansPage() {
                     monthlyFee: mfNet.toString(),
                     fine: '0',
                     otherDues: globals.otherDues,
-                    arrears: res.data.arrears_amount || 0
+                    arrears: res.data.arrears_amount || 0,
+                    monthlyArrears: res.data.monthly_arrears || 0,
+                    admissionArrears: res.data.admission_arrears || 0
                 }
             }))
             setBatchData(rows)
         } catch {
-            toast.error('Failed to fetch arrears')
-            // Fallback if arrears fails
-            setBatchData(studentsInClass.map(s => ({
-                student: s,
-                monthlyFee: globals.defaultMonthlyFee,
-                fine: '0',
-                otherDues: globals.otherDues,
-                arrears: 0
-            })))
+            // Never print challans with guessed arrears: the printed
+            // total and the stored fee record would both be wrong.
+            toast.error('Failed to fetch arrears. Challans not loaded, please retry.')
+            setBatchData([])
+            setSelectedClass('')
         } finally {
             setLoading(false)
         }
@@ -133,10 +132,17 @@ export default function MonthlyChallansPage() {
                 return {
                     student_id: row.student.id,
                     fee_month: globals.monthOf,
-                    amount_due: amountDue
+                    amount_due: amountDue,
+                    base_amount: (Number(row.monthlyFee) || 0) + (Number(row.fine) || 0) + (Number(row.otherDues) || 0),
+                    arrears_amount: Number(row.monthlyArrears) || 0,
+                    admission_amount: Number(row.admissionArrears) || 0
                 }
             })
-            await api.post('/fees/batch-save', payload)
+            const { data } = await api.post('/fees/batch-save', payload)
+            if (data.skipped_paid > 0) {
+                toast.error(`${data.skipped_paid} already-paid record(s) were not changed. Check Fee Records before printing.`)
+                return false
+            }
             toast.success('Fee Records Saved!')
             return true
         } catch {
@@ -195,19 +201,19 @@ export default function MonthlyChallansPage() {
                     <div className={styles.formRow} style={{ gap: '1rem' }}>
                         <div className={styles.formGroup}>
                             <label>Fee for Month of</label>
-                            <input value={globals.monthOf} onChange={e => setGlobals({ ...globals, monthOf: e.target.value })} placeholder="e.g. August 2026" />
+                            <input disabled={readOnly} value={globals.monthOf} onChange={e => setGlobals({ ...globals, monthOf: e.target.value })} placeholder="e.g. August 2026" />
                         </div>
                         <div className={styles.formGroup}>
                             <label>Monthly Fee (Per Student)</label>
-                            <input value={globals.defaultMonthlyFee} onChange={e => handleGlobalFeeChange(e.target.value)} type="number" placeholder="5000" />
+                            <input disabled={readOnly} value={globals.defaultMonthlyFee} onChange={e => handleGlobalFeeChange(e.target.value)} type="number" placeholder="5000" />
                         </div>
                         <div className={styles.formGroup}>
                             <label>Issue Date</label>
-                            <input value={globals.issueDate} onChange={e => setGlobals({ ...globals, issueDate: e.target.value })} />
+                            <input disabled={readOnly} value={globals.issueDate} onChange={e => setGlobals({ ...globals, issueDate: e.target.value })} />
                         </div>
                         <div className={styles.formGroup}>
                             <label>Due Date <span style={{ color: 'var(--brand-red)' }}>*</span></label>
-                            <input value={globals.dueDate} onChange={e => setGlobals({ ...globals, dueDate: e.target.value })} placeholder="DD-MM-YYYY" />
+                            <input disabled={readOnly} value={globals.dueDate} onChange={e => setGlobals({ ...globals, dueDate: e.target.value })} placeholder="DD-MM-YYYY" />
                         </div>
                     </div>
                 </div>
@@ -224,7 +230,7 @@ export default function MonthlyChallansPage() {
                         </div>
                         <div className={styles.formGroup}>
                             <label>Default Fee</label>
-                            <input
+                            <input disabled={readOnly}
                                 type="number"
                                 value={globals.defaultMonthlyFee}
                                 onChange={e => handleGlobalFeeChange(e.target.value)}
@@ -233,7 +239,7 @@ export default function MonthlyChallansPage() {
 
                         <div className={styles.formGroup}>
                             <label>Global Other Dues</label>
-                            <input
+                            <input disabled={readOnly}
                                 type="number"
                                 value={globals.otherDues}
                                 onChange={e => {
@@ -252,7 +258,7 @@ export default function MonthlyChallansPage() {
                                 disabled={!selectedClass}
                             />
                         </div>
-                        {selectedClass && (
+                        {!readOnly && selectedClass && (
                             <button
                                 onClick={handlePrintAll}
                                 disabled={batchData.length === 0}
@@ -311,7 +317,7 @@ export default function MonthlyChallansPage() {
                                                     <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{row.student.gr_number || 'No GR'}</div>
                                                 </td>
                                                 <td style={{ padding: '0.5rem 0.75rem' }}>
-                                                    <input
+                                                    <input disabled={readOnly}
                                                         style={{ width: '90px', padding: '0.4rem', background: 'var(--bg-primary)', border: '1px solid var(--border)', color: 'var(--text-primary)', borderRadius: '4px' }}
                                                         value={row.monthlyFee}
                                                         placeholder="0"
@@ -322,7 +328,7 @@ export default function MonthlyChallansPage() {
                                                     {row.arrears > 0 ? `Rs. ${row.arrears.toLocaleString()}` : "—"}
                                                 </td>
                                                 <td style={{ padding: '0.5rem 0.75rem' }}>
-                                                    <input
+                                                    <input disabled={readOnly}
                                                         style={{ width: '90px', padding: '0.4rem', background: 'var(--bg-primary)', border: '1px solid var(--border)', color: 'var(--text-primary)', borderRadius: '4px' }}
                                                         value={row.fine}
                                                         placeholder="0"
@@ -330,7 +336,7 @@ export default function MonthlyChallansPage() {
                                                     />
                                                 </td>
                                                 <td style={{ padding: '0.5rem 0.75rem' }}>
-                                                    <input
+                                                    <input disabled={readOnly}
                                                         style={{ width: '90px', padding: '0.4rem', background: 'var(--bg-primary)', border: '1px solid var(--border)', color: 'var(--text-primary)', borderRadius: '4px' }}
                                                         value={row.otherDues}
                                                         placeholder="0"
@@ -341,7 +347,7 @@ export default function MonthlyChallansPage() {
                                                     Rs. {total.toLocaleString()}
                                                 </td>
                                                 <td style={{ padding: '0.5rem 0.75rem' }}>
-                                                    <button
+                                                    {readOnly ? <span style={{ color: 'var(--text-muted)' }}>View only</span> : <button
                                                         onClick={() => handlePrintOne(realIdx)}
                                                         style={{
                                                             padding: '0.35rem 0.9rem',
@@ -355,7 +361,7 @@ export default function MonthlyChallansPage() {
                                                         }}
                                                     >
                                                         🖨️ Save & Print
-                                                    </button>
+                                                    </button>}
                                                 </td>
                                             </tr>
                                         )
