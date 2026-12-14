@@ -25,17 +25,10 @@ export default function LoginPage({ onLogin }) {
         try {
             // Validate credentials against /fees/me which returns the role
             // For director we use the director-only endpoint
-            let detectedRole = role
-            if (role === 'director') {
-                await api.get('/director/stats')
-                detectedRole = 'director'
-            } else {
-                const { data } = await api.get('/fees/me')
-                detectedRole = data.role
-                // Ensure they logged in as the role they selected
-                if (detectedRole !== role) {
-                    throw Object.assign(new Error(), { response: { status: 403 } })
-                }
+            const { data } = await api.get('/fees/me')
+            const detectedRole = data.role
+            if (detectedRole !== role) {
+                throw Object.assign(new Error(), { response: { status: 403 } })
             }
             setRole(detectedRole)
             onLogin()
