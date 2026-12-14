@@ -101,12 +101,18 @@ def read_fee_records(
     month: Optional[str] = None,
     class_name: Optional[str] = None,
     cleared_date: Optional[str] = None,
+    include_superseded: bool = False,
     session: Session = Depends(get_session),
     _user: str = Depends(verify_read_access),
 ):
     # month is optional so the daily Cash/Bank report can fetch every
     # record cleared today, whichever fee month it belongs to.
     statement = select(FeeRecord)
+    if not include_superseded:
+        # Superseded rows were rolled into a later challan. Showing
+        # them as normal invoices double-counts totals and offers
+        # payment actions the toggle endpoint rightly rejects.
+        statement = statement.where(FeeRecord.status != "superseded")
     if month:
         statement = statement.where(FeeRecord.fee_month == month)
     if cleared_date:
@@ -191,7 +197,7 @@ def batch_save_fee_records(
     certificate clearance count the money once, in the newest record.
     """
     if not records:
-        return {"message": "Batch saved successfully.", "updated": 0, "created": 0, "skipped_paid": 0}
+        return {"message": "Batch saved successfully.", "updated": 0, "created": 0, "skipped_paid": 0, "skipped_superseded": 0}
 
     # Last row wins if a browser retry sends a student twice.
     deduped = {(r.student_id, r.fee_month.strip()): r for r in records}
@@ -240,11 +246,16 @@ def batch_save_fee_records(
     ).all()
     existing_map = {(r.student_id, r.fee_month): r for r in existing_records}
 
-    created = updated = skipped_paid = 0
+    created = updated = skipped_paid = skipped_superseded = 0
     for req in records:
         existing = existing_map.get((req.student_id, req.fee_month))
         if existing and existing.status == "paid":
             skipped_paid += 1
+            continue
+        if existing and existing.status == "superseded":
+            # This month was already rolled into a later challan.
+            # Reviving it would charge the same money twice.
+            skipped_superseded += 1
             continue
 
         if existing:
@@ -296,6 +307,7 @@ def batch_save_fee_records(
         "created": created,
         "updated": updated,
         "skipped_paid": skipped_paid,
+        "skipped_superseded": skipped_superseded,
     }
 
 
