@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import toast from 'react-hot-toast'
-import { getCriteria, createCriterion, updateCriterion, deleteCriterion } from '../api/client'
+import { getCriteria, createCriterion, updateCriterion, deleteCriterion, isReadOnly } from '../api/client'
 import styles from './CriteriaSettings.module.css'
 
 export default function CriteriaSettings() {
@@ -8,6 +8,7 @@ export default function CriteriaSettings() {
     const [loading, setLoading] = useState(true)
     const [editing, setEditing] = useState(null)  // { id | null if new, class_name, min, max }
     const [saving, setSaving] = useState(false)
+    const readOnly = isReadOnly()
 
     async function fetchRules() {
         try {
@@ -20,6 +21,7 @@ export default function CriteriaSettings() {
     useEffect(() => { fetchRules() }, [])
 
     function startEdit(rule) {
+        if (readOnly) return
         setEditing({
             id: rule?.id ?? null,
             class_name: rule?.class_name ?? '',
@@ -67,7 +69,7 @@ export default function CriteriaSettings() {
                     <h1 className={styles.title}>⚙️ Criteria Rules</h1>
                     <p className={styles.subtitle}>Age eligibility ranges per class — these drive the automatic criteria check on every new registration</p>
                 </div>
-                <button className="btn btn-primary" onClick={() => startEdit(null)}>+ Add Rule</button>
+                {!readOnly && <button className="btn btn-primary" onClick={() => startEdit(null)}>+ Add Rule</button>}
             </div>
 
             {loading ? (
@@ -94,7 +96,7 @@ export default function CriteriaSettings() {
                             </thead>
                             <tbody>
                                 {rules.map(r => (
-                                    <tr key={r.id} onClick={() => startEdit(r)} style={{ cursor: 'pointer' }}>
+                                    <tr key={r.id} onClick={() => startEdit(r)} style={{ cursor: readOnly ? 'default' : 'pointer' }}>
                                         <td><strong>{r.class_name}</strong></td>
                                         <td>{r.min_age_years}</td>
                                         <td>{r.max_age_years}</td>
@@ -102,10 +104,12 @@ export default function CriteriaSettings() {
                                             {r.min_age_years} – {r.max_age_years} yrs ({((r.max_age_years - r.min_age_years) * 12).toFixed(0)} months range)
                                         </td>
                                         <td onClick={e => e.stopPropagation()}>
-                                            <div style={{ display: 'flex', gap: '0.5rem' }}>
-                                                <button className="btn btn-ghost btn-sm" onClick={() => startEdit(r)}>Edit</button>
-                                                <button className="btn btn-red btn-sm" onClick={() => deleteRule(r.id, r.class_name)}>Delete</button>
-                                            </div>
+                                            {readOnly ? <span style={{ color: 'var(--text-muted)' }}>View only</span> : (
+                                                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                                    <button className="btn btn-ghost btn-sm" onClick={() => startEdit(r)}>Edit</button>
+                                                    <button className="btn btn-red btn-sm" onClick={() => deleteRule(r.id, r.class_name)}>Delete</button>
+                                                </div>
+                                            )}
                                         </td>
                                     </tr>
                                 ))}
@@ -116,7 +120,7 @@ export default function CriteriaSettings() {
             )}
 
             {/* ---- Edit / Add Modal ---- */}
-            {editing && (
+            {!readOnly && editing && (
                 <div className="modal-overlay" onClick={() => setEditing(null)}>
                     <div className="modal-box" onClick={e => e.stopPropagation()}>
                         <div className="modal-header">
