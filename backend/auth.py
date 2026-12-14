@@ -76,6 +76,23 @@ def verify_credentials(credentials: HTTPBasicCredentials = Depends(security)) ->
     return get_role(credentials)
 
 
+def verify_read_access(credentials: HTTPBasicCredentials = Depends(security)) -> str:
+    """Read-only endpoints available to both Admin and Director."""
+    return get_role(credentials)
+
+
+def verify_admin(credentials: HTTPBasicCredentials = Depends(security)) -> str:
+    """Mutating endpoints are Admin-only; Director is read-only."""
+    role = get_role(credentials)
+    if role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin credentials required. Director access is read-only.",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+    return role
+
+
 def verify_director(credentials: HTTPBasicCredentials = Depends(security)) -> str:
     """
     Strictly validates Director credentials only. Used for Director-only endpoints.

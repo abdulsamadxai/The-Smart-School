@@ -9,7 +9,7 @@ import io
 import csv as csv_module
 
 from database import get_session
-from auth import verify_credentials
+from auth import verify_admin, verify_read_access
 from models import (
     Student, StudentCreate, StudentRead, StudentDetail,
     HistoryLog, HistoryLogRead, CriteriaSetting,
@@ -125,7 +125,7 @@ def list_students(
     search: Optional[str] = Query(default=None),
     stage: Optional[str] = Query(default=None),
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_read_access),
 ):
     stmt = select(Student)
     students = session.exec(stmt).all()
@@ -152,11 +152,17 @@ def list_students(
 def register_student(
     payload: StudentCreate,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_admin),
 ):
     # Validate date of birth before touching the database so a bad
     # date returns 422 instead of a 500 from the age calculation.
     _validate_date(payload.date_of_birth, "date_of_birth")
+    if date.fromisoformat(payload.date_of_birth) > date.today():
+        raise HTTPException(status_code=422, detail="date_of_birth cannot be in the future")
+    payload.name = payload.name.strip()
+    payload.class_applied_for = payload.class_applied_for.strip()
+    if not payload.name or not payload.class_applied_for:
+        raise HTTPException(status_code=422, detail="name and class_applied_for are required")
 
     # Duplicate detection
     duplicates = session.exec(
@@ -188,6 +194,55 @@ def register_student(
     return _to_read(student)
 
 
+# Export must be declared before /{student_id}; otherwise FastAPI
+# tries to parse "export" as an integer student id and returns 422.
+@router.get("/export/csv")
+def export_csv(
+    session: Session = Depends(get_session),
+    _user: str = Depends(verify_read_access),
+):
+    students = session.exec(select(Student)).all()
+
+    output = io.StringIO()
+    writer = csv_module.writer(output)
+    writer.writerow([
+        "ID", "Name", "Class Applied For", "Date of Birth",
+        "Father Contact", "Mother Contact",
+        "Registered At", "Stage", "Age at Registration", "Criteria Note",
+        "Test Date", "Test Time",
+        "Score Obtained", "Score Possible", "Score Subjects",
+        "Decision", "Decision At", "GR Number",
+        "Joined", "Not Joined Reason",
+    ])
+
+    for s in students:
+        writer.writerow([
+            s.id, s.name, s.class_applied_for, s.date_of_birth,
+            s.father_contact_number or "", s.mother_contact_number or "",
+            s.registered_at.strftime("%Y-%m-%d %H:%M:%S"),
+            s.stage.value,
+            s.age_at_registration or "",
+            s.criteria_note or "",
+            s.test_date or "", s.test_time or "",
+            s.score_total_obtained or "", s.score_total_possible or "",
+            s.score_subjects_json or "",
+            s.decision.value if s.decision else "",
+            s.decision_at.strftime("%Y-%m-%d %H:%M:%S") if s.decision_at else "",
+            s.gr_number or "",
+            "" if s.joined is None else ("Yes" if s.joined else "No"),
+            s.not_joined_reason or "",
+        ])
+
+    output.seek(0)
+    filename = f"students_export_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.csv"
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+
 # ---------------------------------------------------------------------------
 # Get detail
 # ---------------------------------------------------------------------------
@@ -196,7 +251,7 @@ def register_student(
 def get_student(
     student_id: int,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_read_access),
 ):
     student = session.get(Student, student_id)
     if not student:
@@ -215,7 +270,7 @@ def schedule_test(
     student_id: int,
     payload: ScheduleTestRequest,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_admin),
 ):
     student = session.get(Student, student_id)
     if not student:
@@ -245,7 +300,7 @@ def enter_score(
     student_id: int,
     payload: ScoreEntryRequest,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_admin),
 ):
     student = session.get(Student, student_id)
     if not student:
@@ -287,7 +342,7 @@ def decide(
     student_id: int,
     payload: DecisionRequest,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_admin),
 ):
     student = session.get(Student, student_id)
     if not student:
@@ -341,7 +396,7 @@ def confirm_joining(
     student_id: int,
     payload: JoiningRequest,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_admin),
 ):
     student = session.get(Student, student_id)
     if not student:
@@ -387,11 +442,18 @@ def save_challan_data(
     student_id: int,
     payload: ChallanDataRequest,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_admin),
 ):
     student = session.get(Student, student_id)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
+    for field, value in payload.model_dump().items():
+        if value is None:
+            continue
+        if value < 0:
+            raise HTTPException(status_code=422, detail=f"{field} cannot be negative")
+        if field.endswith("_pct") and value > 100:
+            raise HTTPException(status_code=422, detail=f"{field} cannot exceed 100")
 
     student.challan_monthly_fee = payload.monthly_fee
     student.challan_scholarship_pct = payload.scholarship_pct
@@ -412,69 +474,23 @@ def save_challan_data(
 
 # ---------------------------------------------------------------------------
 
-@router.get("/export/csv")
-def export_csv(
-    session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
-):
-    students = session.exec(select(Student)).all()
-
-    output = io.StringIO()
-    writer = csv_module.writer(output)
-    writer.writerow([
-        "ID", "Name", "Class Applied For", "Date of Birth",
-        "Father Contact", "Mother Contact",
-        "Registered At", "Stage", "Age at Registration", "Criteria Note",
-        "Test Date", "Test Time",
-        "Score Obtained", "Score Possible", "Score Subjects",
-        "Decision", "Decision At", "GR Number",
-        "Joined", "Not Joined Reason",
-    ])
-
-    for s in students:
-        writer.writerow([
-            s.id, s.name, s.class_applied_for, s.date_of_birth,
-            s.father_contact_number or "", s.mother_contact_number or "",
-            s.registered_at.strftime("%Y-%m-%d %H:%M:%S"),
-            s.stage.value,
-            s.age_at_registration or "",
-            s.criteria_note or "",
-            s.test_date or "", s.test_time or "",
-            s.score_total_obtained or "", s.score_total_possible or "",
-            s.score_subjects_json or "",
-            s.decision.value if s.decision else "", 
-            s.decision_at.strftime("%Y-%m-%d %H:%M:%S") if s.decision_at else "",
-            s.gr_number or "",
-            "" if s.joined is None else ("Yes" if s.joined else "No"),
-            s.not_joined_reason or "",
-        ])
-
-    output.seek(0)
-    filename = f"students_export_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.csv"
-    return StreamingResponse(
-        iter([output.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
-
-
 @router.delete("/{student_id}")
 def delete_student(
     student_id: int,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_admin),
 ):
     student = session.get(Student, student_id)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
-    
+
     # Delete dependent records manually to satisfy foreign key constraints
     from models import FeeRecord, HistoryLog
     from sqlmodel import delete
-    
+
     session.exec(delete(FeeRecord).where(FeeRecord.student_id == student.id))
     session.exec(delete(HistoryLog).where(HistoryLog.student_id == student.id))
-    
+
     session.delete(student)
     session.commit()
     return {"message": "Student deleted successfully"}
@@ -485,15 +501,15 @@ def delete_student(
 # ---------------------------------------------------------------------------
 
 CLASS_ORDER = [
-    "Playgroup", "Nursery", "Prep", "Grade 1", "Grade 2", 
-    "Grade 3", "Grade 4", "Grade 5", "Grade 6", "Grade 7", 
+    "Playgroup", "Nursery", "Prep", "Grade 1", "Grade 2",
+    "Grade 3", "Grade 4", "Grade 5", "Grade 6", "Grade 7",
     "Grade 8", "Grade 9", "Grade 10", "Graduated"
 ]
 
 @router.post("/promote-all")
 def promote_all_students(
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_admin),
 ):
     """
     Promotes all admitted students to the next class.
@@ -521,14 +537,14 @@ def promote_all_students(
                 next_class = CLASS_ORDER[next_index]
                 student.class_applied_for = next_class
                 student.class_enrolled = next_class  # Keep class_enrolled in sync
-                
+
                 if next_class == "Graduated":
                     graduated_count += 1
                     _log(session, student.id, "Student graduated.")
                 else:
                     promoted_count += 1
                     _log(session, student.id, f"Promoted from {current_class} to {next_class}.")
-                    
+
                 session.add(student)
         except ValueError:
             # Class not found in CLASS_ORDER, skip

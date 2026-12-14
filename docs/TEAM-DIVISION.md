@@ -18,7 +18,7 @@ Only two users can sign in:
 | User | Username | Can do |
 | --- | --- | --- |
 | Admin | `admin` | Everything: admissions, students, challans, criteria, certificates, and marking fees paid by **Cash or Bank** |
-| Director | `director` | Director Dashboard: daily Cash/Bank collection totals, slips and reports |
+| Director | `director` | Read-only access to all pages and data, plus Director Dashboard: daily Cash/Bank collection totals, slips and reports. Director cannot create, edit, delete, mark paid, issue, promote, save, or record slip prints |
 
 The old **Cash Admin** and **Bank Admin** sign-in users are removed.
 Cash and Bank still exist as *payment methods* on fee records, challans
@@ -121,7 +121,7 @@ and where certificate issuance is recorded on the student.
 **Demo flow:** sign in as Admin (show only Admin and Director exist) →
 Fee Records: mark a fee paid by Cash and one by Bank, filter and print
 the daily report → sign out, sign in as Director → Director Dashboard
-daily Cash/Bank totals and slip status.
+daily Cash/Bank totals and slip status, and show Director cannot change anything.
 
 **Frontend files**
 
@@ -143,7 +143,7 @@ daily Cash/Bank totals and slip status.
 
 **Must be able to explain:** how sign-in works (credentials stored in
 the browser, sent as HTTP Basic Auth on every API call, backend returns
-the role), why the Director endpoint rejects Admin credentials (403),
+the role), why GET endpoints accept both Admin and Director while every POST/PUT/PATCH/DELETE mutation is Admin-only (Director is read-only),
 how Cash/Bank payment methods are recorded, and how the daily totals
 and slip-print status are calculated.
 

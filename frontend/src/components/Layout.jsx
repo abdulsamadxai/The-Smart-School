@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Outlet, NavLink, useNavigate } from 'react-router-dom'
-import { clearCredentials, getRole } from '../api/client'
+import { clearCredentials, getRole, isReadOnly } from '../api/client'
 import styles from './Layout.module.css'
 
 export default function Layout() {
@@ -109,6 +109,11 @@ export default function Layout() {
             </aside>
 
             <main className={styles.main}>
+                {isReadOnly() && (
+                    <div role="note" style={{ margin: '0 0 1rem', padding: '0.75rem 1rem', borderRadius: '8px', background: '#fff7ed', border: '1px solid #fdba74', color: '#9a3412', fontWeight: 600 }}>
+                        Director view: read-only. You can view and search everything, but only Admin can make changes.
+                    </div>
+                )}
                 <Outlet />
             </main>
         </div>
