@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
-import api from '../api/client'
+import api, { recordDailySlipPrint } from '../api/client'
 import { getRole } from '../api/client'
 import { toast } from 'react-hot-toast'
 import styles from './ChallansPage.module.css'
@@ -75,7 +75,7 @@ export default function FeeRecordPage() {
         try {
             const { data } = await api.put(`/fees/records/${recordId}/toggle-status`, null, { params: { payment_method: method } })
             setRecords(prev => prev.map(r =>
-                r.id === recordId ? { ...r, status: data.status, cleared_at: data.cleared_at, payment_method: data.payment_method } : r
+                r.id === recordId ? { ...r, status: data.status, cleared_at: data.cleared_at, cleared_date: data.cleared_date, payment_method: data.payment_method } : r
             ))
             toast.success(`Marked as PAID (${method})`)
         } catch {
@@ -88,7 +88,7 @@ export default function FeeRecordPage() {
         try {
             const { data } = await api.put(`/fees/records/${recordId}/toggle-status`)
             setRecords(prev => prev.map(r =>
-                r.id === recordId ? { ...r, status: data.status, cleared_at: data.cleared_at, payment_method: null } : r
+                r.id === recordId ? { ...r, status: data.status, cleared_at: data.cleared_at, cleared_date: null, payment_method: null } : r
             ))
             toast.success('Marked as UNPAID')
         } catch {
@@ -122,18 +122,26 @@ export default function FeeRecordPage() {
     const totalPending = filteredRecords.filter(r => r.status === 'unpaid').reduce((s, r) => s + Number(r.amount_due), 0)
 
     // Today's records by method for printing
-    const todayISO = new Date().toISOString().split('T')[0]
+    const todayISO = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' })
     function getTodayRecords(method) {
         return records.filter(r =>
             r.status === 'paid' &&
             r.payment_method === method &&
-            r.cleared_at &&
-            r.cleared_at.startsWith(todayISO)
+            r.cleared_date === todayISO
         )
     }
 
-    function printReport(method) {
-        const todayRecords = getTodayRecords(method)
+    async function printReport(method) {
+        // Daily report covers every payment cleared today, even when
+        // the page filter is showing a different fee month.
+        let todayRecords = getTodayRecords(method)
+        try {
+            const { data } = await api.get('/fees/records', { params: { cleared_date: todayISO } })
+            todayRecords = data
+                .filter(r => r.payment_method === method)
+                .map(r => ({ ...r, student: allStudents.find(s => s.id === r.student_id) }))
+                .filter(r => r.student)
+        } catch { /* fall back to the loaded month records */ }
         if (todayRecords.length === 0) {
             return toast.error(`No ${method} payments collected today.`)
         }
@@ -215,6 +223,19 @@ export default function FeeRecordPage() {
             </html>
         `)
         win.document.close()
+        // Persist the official slip print so the Director Dashboard
+        // shows PRINTED instead of PENDING forever.
+        try {
+            await recordDailySlipPrint({
+                slip_date: todayISO,
+                payment_method: method,
+                total_amount: total,
+                record_count: todayRecords.length,
+            })
+            toast.success(`${method} slip print recorded`)
+        } catch {
+            toast.error('Report printed, but the slip record could not be saved')
+        }
     }
 
     const cardStyle = (borderColor) => ({
@@ -228,10 +249,10 @@ export default function FeeRecordPage() {
         gap: '0.25rem',
     })
 
-    // Determine what "Mark Paid" buttons to show based on role
+    // Director is read-only; only Admin can mark fees or record slip prints.
     const canMarkCash = role === 'admin'
     const canMarkBank = role === 'admin'
-    const canPrint = role !== 'director'
+    const canPrint = role === 'admin'
 
     return (
         <div className={styles.page}>
@@ -517,8 +538,8 @@ export default function FeeRecordPage() {
                                                     )}
                                                 </div>
                                             ) : (
-                                                // Only admin can revert a payment
-                                                (role === 'admin') && (
+                                                // Only Admin can revert a payment.
+                                                role === 'admin' && (
                                                     <button
                                                         onClick={() => markUnpaid(r.id)}
                                                         style={{
