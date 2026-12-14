@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import api, { getStudent } from '../api/client'
+import api, { getStudent, isReadOnly } from '../api/client'
 import { STAGE_LABELS, stageBadgeClass, formatDateTime } from '../utils/helpers'
 import ScheduleTestModal from '../components/ScheduleTestModal'
 import ScoreEntryModal from '../components/ScoreEntryModal'
@@ -15,6 +15,7 @@ export default function StudentDetail() {
     const [student, setStudent] = useState(null)
     const [loading, setLoading] = useState(true)
     const [modal, setModal] = useState(null)
+    const readOnly = isReadOnly()
 
     const fetchStudent = useCallback(async function fetchStudent() {
         try {
@@ -61,9 +62,11 @@ export default function StudentDetail() {
                     <span className={stageBadgeClass(s.stage)}>{STAGE_LABELS[s.stage]}</span>
                     {s.gr_number && <span className={styles.grBadge}>{s.gr_number}</span>}
                 </div>
-                <button className="btn btn-sm btn-ghost" style={{ color: 'var(--brand-red)' }} onClick={handleDelete}>
-                    🗑️ Delete Profile
-                </button>
+                {!readOnly && (
+                    <button className="btn btn-sm btn-ghost" style={{ color: 'var(--brand-red)' }} onClick={handleDelete}>
+                        🗑️ Delete Profile
+                    </button>
+                )}
             </div>
 
             <div className={styles.grid}>
@@ -86,7 +89,7 @@ export default function StudentDetail() {
                         </div>
 
                         {/* Actions */}
-                        <div className={styles.actions}>
+                        {!readOnly && <div className={styles.actions}>
                             {s.stage === 'criteria_passed' && (
                                 <button className="btn btn-primary" onClick={() => setModal('schedule')}>📅 Schedule Test</button>
                             )}
@@ -99,7 +102,7 @@ export default function StudentDetail() {
                             {s.stage === 'admitted' && s.joined == null && (
                                 <button className="btn btn-green" onClick={() => setModal('joining')}>✓ Confirm Joining</button>
                             )}
-                        </div>
+                        </div>}
                     </div>
 
                     {/* Criteria note */}
