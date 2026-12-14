@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { printElement } from '../utils/print'
 import api, { isReadOnly } from '../api/client'
 import { toast } from 'react-hot-toast'
 import MonthlyChallanPrint from '../components/MonthlyChallanPrint'
@@ -14,6 +15,7 @@ export default function MonthlyChallansPage() {
     const [selectedClass, setSelectedClass] = useState('')
     const [searchQuery, setSearchQuery] = useState('')
     const [printTarget, setPrintTarget] = useState(null)
+    const printAreaRef = useRef(null)
 
     const d = new Date()
     const defaultDate = d.toLocaleDateString('en-GB').split('/').join('-')
@@ -143,6 +145,10 @@ export default function MonthlyChallansPage() {
                 toast.error(`${data.skipped_paid} already-paid record(s) were not changed. Check Fee Records before printing.`)
                 return false
             }
+            if (data.skipped_superseded > 0) {
+                toast.error(`${data.skipped_superseded} record(s) were already rolled into a later challan and were not changed. Use the latest challan month.`)
+                return false
+            }
             toast.success('Fee Records Saved!')
             return true
         } catch {
@@ -159,7 +165,7 @@ export default function MonthlyChallansPage() {
         if (!success) return
 
         setPrintTarget('all')
-        setTimeout(() => { window.print(); setPrintTarget(null) }, 150)
+        setTimeout(() => { printElement(printAreaRef.current, 'Monthly Challans'); setPrintTarget(null) }, 150)
     }
 
     async function handlePrintOne(realIdx) {
@@ -169,7 +175,7 @@ export default function MonthlyChallansPage() {
         if (!success) return
 
         setPrintTarget(realIdx)
-        setTimeout(() => { window.print(); setPrintTarget(null) }, 150)
+        setTimeout(() => { printElement(printAreaRef.current, 'Monthly Challan'); setPrintTarget(null) }, 150)
     }
 
     const buildPrintData = (rows) => rows.map(b => ({
@@ -380,7 +386,7 @@ export default function MonthlyChallansPage() {
             </div>
 
             {/* Print Only */}
-            <div className="print-only">
+            <div className="print-only" ref={printAreaRef}>
                 {printData.length > 0 && <MonthlyChallanPrint studentsData={printData} />}
             </div>
 
