@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import toast from 'react-hot-toast'
-import { getStudents } from '../api/client'
+import { getStudents, isReadOnly } from '../api/client'
 import api from '../api/client'
 import ReceiptPrint from '../components/ReceiptPrint'
 import styles from './ChallansPage.module.css'
@@ -9,6 +9,7 @@ import styles from './ChallansPage.module.css'
 const fmt = (n) => `Rs. ${Number(n || 0).toLocaleString('en-PK')}`
 
 export default function ChallansPage() {
+    const readOnly = isReadOnly()
     const [students, setStudents] = useState([])
     const [loading, setLoading] = useState(true)
 
@@ -164,10 +165,7 @@ export default function ChallansPage() {
             }, 500)
         } catch (error) {
             console.error("Save Challan Error:", error)
-            // Still allow them to print even if save fails, after a timeout
-            setTimeout(() => {
-                window.print()
-            }, 500)
+            toast.error('Challan was NOT saved, so printing is stopped. Fix the error and try again.')
         }
     }
 
@@ -217,25 +215,25 @@ export default function ChallansPage() {
                             <div className={styles.formRow}>
                                 <div className={styles.formGroup}>
                                     <label>Student Name</label>
-                                    <input value={form.studentName} onChange={e => update('studentName', e.target.value)} />
+                                    <input disabled={readOnly} value={form.studentName} onChange={e => update('studentName', e.target.value)} />
                                 </div>
                                 <div className={styles.formGroup}>
                                     <label>Father/Guardian Name</label>
-                                    <input value={form.fatherName} onChange={e => update('fatherName', e.target.value)} />
+                                    <input disabled={readOnly} value={form.fatherName} onChange={e => update('fatherName', e.target.value)} />
                                 </div>
                             </div>
                             <div className={styles.formRow}>
                                 <div className={styles.formGroup}>
                                     <label>Class</label>
-                                    <input value={form.className} onChange={e => update('className', e.target.value)} />
+                                    <input disabled={readOnly} value={form.className} onChange={e => update('className', e.target.value)} />
                                 </div>
                                 <div className={styles.formGroup}>
                                     <label>Father Contact #</label>
-                                    <input value={form.parentsContact} onChange={e => update('parentsContact', e.target.value)} />
+                                    <input disabled={readOnly} value={form.parentsContact} onChange={e => update('parentsContact', e.target.value)} />
                                 </div>
                                 <div className={styles.formGroup}>
                                     <label>Mother Contact #</label>
-                                    <input value={form.motherContact} onChange={e => update('motherContact', e.target.value)} />
+                                    <input disabled={readOnly} value={form.motherContact} onChange={e => update('motherContact', e.target.value)} />
                                 </div>
                             </div>
 
@@ -249,11 +247,11 @@ export default function ChallansPage() {
                                 <div className={styles.formRow}>
                                     <div className={styles.formGroup}>
                                         <label>Monthly Fee (Rs.)</label>
-                                        <input type="number" min="0" value={form.monthlyFee} onChange={e => update('monthlyFee', e.target.value)} />
+                                        <input disabled={readOnly} type="number" min="0" value={form.monthlyFee} onChange={e => update('monthlyFee', e.target.value)} />
                                     </div>
                                     <div className={styles.formGroup}>
                                         <label>Scholarship % Waiver</label>
-                                        <select value={form.scholarshipPct} onChange={e => update('scholarshipPct', e.target.value)}>
+                                        <select disabled={readOnly} value={form.scholarshipPct} onChange={e => update('scholarshipPct', e.target.value)}>
                                             {pctOptions.map(p => <option key={p} value={p}>{p}%{p > 0 ? ` (−${fmt(calc.monthly * p / 100)})` : ' — None'}</option>)}
                                         </select>
                                     </div>
@@ -262,13 +260,13 @@ export default function ChallansPage() {
                                 <div className={styles.formRow}>
                                     <div className={styles.formGroup}>
                                         <label>Sibling Discount %</label>
-                                        <select value={form.siblingDiscountPct} onChange={e => update('siblingDiscountPct', e.target.value)}>
+                                        <select disabled={readOnly} value={form.siblingDiscountPct} onChange={e => update('siblingDiscountPct', e.target.value)}>
                                             {pctOptions.map(p => <option key={p} value={p}>{p}%{p > 0 ? ` (−${fmt(calc.monthly * p / 100)})` : ' — None'}</option>)}
                                         </select>
                                     </div>
                                     <div className={styles.formGroup}>
                                         <label>Orphan Discount %</label>
-                                        <select value={form.orphanDiscountPct} onChange={e => update('orphanDiscountPct', e.target.value)}>
+                                        <select disabled={readOnly} value={form.orphanDiscountPct} onChange={e => update('orphanDiscountPct', e.target.value)}>
                                             {pctOptions.map(p => <option key={p} value={p}>{p}%{p > 0 ? ` (−${fmt(calc.monthly * p / 100)})` : ' — None'}</option>)}
                                         </select>
                                     </div>
@@ -288,11 +286,11 @@ export default function ChallansPage() {
                                 <div className={styles.formRow}>
                                     <div className={styles.formGroup}>
                                         <label>Admission Fee (Rs.)</label>
-                                        <input type="number" min="0" value={form.admissionFee} onChange={e => update('admissionFee', e.target.value)} />
+                                        <input disabled={readOnly} type="number" min="0" value={form.admissionFee} onChange={e => update('admissionFee', e.target.value)} />
                                     </div>
                                     <div className={styles.formGroup}>
                                         <label>Scholarship % Waiver</label>
-                                        <select value={form.admissionScholarshipPct} onChange={e => update('admissionScholarshipPct', e.target.value)}>
+                                        <select disabled={readOnly} value={form.admissionScholarshipPct} onChange={e => update('admissionScholarshipPct', e.target.value)}>
                                             {pctOptions.map(p => <option key={p} value={p}>{p}%{p > 0 ? ` (−${fmt(calc.admission * p / 100)})` : ' — None'}</option>)}
                                         </select>
                                     </div>
@@ -308,11 +306,11 @@ export default function ChallansPage() {
                                 <div className={styles.formRow}>
                                     <div className={styles.formGroup}>
                                         <label>Security Fee (Rs.)</label>
-                                        <input type="number" min="0" value={form.security} onChange={e => update('security', e.target.value)} />
+                                        <input disabled={readOnly} type="number" min="0" value={form.security} onChange={e => update('security', e.target.value)} />
                                     </div>
                                     <div className={styles.formGroup}>
                                         <label>Scholarship % Waiver</label>
-                                        <select value={form.securityScholarshipPct} onChange={e => update('securityScholarshipPct', e.target.value)}>
+                                        <select disabled={readOnly} value={form.securityScholarshipPct} onChange={e => update('securityScholarshipPct', e.target.value)}>
                                             {pctOptions.map(p => <option key={p} value={p}>{p}%{p > 0 ? ` (−${fmt(calc.security * p / 100)})` : ' — None'}</option>)}
                                         </select>
                                     </div>
@@ -328,7 +326,7 @@ export default function ChallansPage() {
                                 <div className={styles.formRow}>
                                     <div className={styles.formGroup}>
                                         <label>Annual Fee (Rs.) — Fixed</label>
-                                        <input type="number" min="0" value={form.annualFee} onChange={e => update('annualFee', e.target.value)} />
+                                        <input disabled={readOnly} type="number" min="0" value={form.annualFee} onChange={e => update('annualFee', e.target.value)} />
                                     </div>
                                 </div>
                             </div>
@@ -336,7 +334,7 @@ export default function ChallansPage() {
                             {/* ------- Other Dues ------- */}
                             <div className={styles.formGroup}>
                                 <label>Other Dues (Rs.)</label>
-                                <input type="number" min="0" value={form.otherDues} onChange={e => update('otherDues', e.target.value)} />
+                                <input disabled={readOnly} type="number" min="0" value={form.otherDues} onChange={e => update('otherDues', e.target.value)} />
                             </div>
 
                             {/* ------- Summary ------- */}
@@ -351,7 +349,7 @@ export default function ChallansPage() {
                                 </div>
                                 <div className={styles.formGroup} style={{ marginTop: '0.75rem' }}>
                                     <label>Amount Paid (Rs.)</label>
-                                    <input type="number" min="0" value={form.amountPaid} onChange={e => update('amountPaid', e.target.value)} />
+                                    <input disabled={readOnly} type="number" min="0" value={form.amountPaid} onChange={e => update('amountPaid', e.target.value)} />
                                 </div>
                                 <div className={styles.summaryRow}>
                                     <span>Balance Remaining</span>
@@ -360,7 +358,7 @@ export default function ChallansPage() {
                             </div>
 
                             <div className={styles.printBtnWrap}>
-                                <button className="btn btn-primary" onClick={handlePrint}>🖨️ Print Receipt</button>
+                                {!readOnly && <button className="btn btn-primary" onClick={handlePrint}>🖨️ Print Receipt</button>}
                             </div>
                         </>)}
                     </div>
