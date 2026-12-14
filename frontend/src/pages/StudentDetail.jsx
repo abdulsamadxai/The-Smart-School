@@ -7,6 +7,7 @@ import ScheduleTestModal from '../components/ScheduleTestModal'
 import ScoreEntryModal from '../components/ScoreEntryModal'
 import DecisionModal from '../components/DecisionModal'
 import JoiningModal from '../components/JoiningModal'
+import ConfirmModal from '../components/ConfirmModal'
 import styles from './StudentDetail.module.css'
 
 export default function StudentDetail() {
@@ -15,6 +16,7 @@ export default function StudentDetail() {
     const [student, setStudent] = useState(null)
     const [loading, setLoading] = useState(true)
     const [modal, setModal] = useState(null)
+    const [confirmingDelete, setConfirmingDelete] = useState(false)
     const readOnly = isReadOnly()
 
     const fetchStudent = useCallback(async function fetchStudent() {
@@ -32,7 +34,6 @@ export default function StudentDetail() {
     function afterAction() { setModal(null); fetchStudent() }
 
     async function handleDelete() {
-        if (!window.confirm(`Are you sure you want to completely delete the record for ${student.name}?`)) return
         try {
             const tid = toast.loading('Deleting...')
             await api.delete(`/students/${student.id}`)
@@ -63,7 +64,7 @@ export default function StudentDetail() {
                     {s.gr_number && <span className={styles.grBadge}>{s.gr_number}</span>}
                 </div>
                 {!readOnly && (
-                    <button className="btn btn-sm btn-ghost" style={{ color: 'var(--brand-red)' }} onClick={handleDelete}>
+                    <button className="btn btn-sm btn-ghost" style={{ color: 'var(--brand-red)' }} onClick={() => setConfirmingDelete(true)}>
                         🗑️ Delete Profile
                     </button>
                 )}
@@ -206,6 +207,15 @@ export default function StudentDetail() {
                 </div>
             </div>
 
+            {confirmingDelete && (
+                <ConfirmModal
+                    title="Delete Student Record"
+                    message={`Completely delete the record for ${s.name}, including fee records and history? This cannot be undone.`}
+                    confirmLabel="Delete Student"
+                    onConfirm={handleDelete}
+                    onCancel={() => setConfirmingDelete(false)}
+                />
+            )}
             {modal === 'schedule' && <ScheduleTestModal student={s} onClose={() => setModal(null)} onSuccess={afterAction} />}
             {modal === 'score' && <ScoreEntryModal student={s} onClose={() => setModal(null)} onSuccess={afterAction} />}
             {modal === 'decide' && <DecisionModal student={s} onClose={() => setModal(null)} onSuccess={afterAction} />}
