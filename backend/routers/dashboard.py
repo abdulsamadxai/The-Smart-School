@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlmodel import Session, select, func
 
 from database import get_session
-from auth import verify_credentials
+from auth import verify_read_access
 from models import Student, StageEnum
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
@@ -11,7 +11,7 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 @router.get("/stats")
 def get_stats(
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_read_access),
 ):
     # Get total count
     total = session.exec(select(func.count(Student.id))).one()
