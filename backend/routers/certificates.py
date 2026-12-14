@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from database import get_session
 from models import Student, FeeRecord, HistoryLog, StageEnum
 from sqlmodel import SQLModel
-from auth import verify_credentials
+from auth import verify_admin, verify_read_access
 
 router = APIRouter(prefix="/certificates", tags=["Certificates"])
 
@@ -50,7 +50,7 @@ class ClearanceResponse(SQLModel):
 @router.get("/stats")
 def get_certificate_stats(
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_read_access),
 ):
     """Returns dashboard stats for the certificates page."""
     # All eligible students: stage == admitted OR joined == True
@@ -98,7 +98,7 @@ def search_students(
     q: Optional[str] = None,
     class_name: Optional[str] = None,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_read_access),
 ):
     """
     Search ALL students (admitted or joined) by name, GR number or class.
@@ -143,7 +143,7 @@ def search_students(
 def get_clearance(
     student_id: int,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_read_access),
 ):
     """
     Returns the student's details plus any unpaid fee arrears.
@@ -189,7 +189,10 @@ def get_clearance(
 
         total_fee = mf_net + af_net + (student.challan_annual_fee or 0.0) + sec_net + (student.challan_other_dues or 0.0)
         paid = student.challan_amount_paid or 0.0
-        admission_arrears = round(max(0.0, total_fee - paid), 2)
+        # Admission money already rolled into an unpaid monthly challan
+        # is included in that record above; do not charge it twice.
+        rolled = sum(r.admission_amount or 0.0 for r in unpaid)
+        admission_arrears = round(max(0.0, total_fee - paid - rolled), 2)
         if admission_arrears > 0:
             arrears_list.append(ArrearsItem(
                 fee_month="Initial Admission Balance",
@@ -224,13 +227,16 @@ def pay_admission_balance(
     student_id: int,
     method: str = Query(..., description="'Cash' or 'Bank'"),
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_admin),
 ):
     """
     Pays off any remaining 'Initial Admission Balance'.
     Increments student.challan_amount_paid and creates a formal FeeRecord
     so it shows up on the Daily Cash/Bank Sheets.
     """
+    if method.strip().lower() not in ("cash", "bank"):
+        raise HTTPException(status_code=422, detail="method must be Cash or Bank")
+    method = method.strip().title()
     student = session.get(Student, student_id)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
@@ -262,18 +268,38 @@ def pay_admission_balance(
     # Update student paid amount
     student.challan_amount_paid = (student.challan_amount_paid or 0.0) + admission_arrears
 
-    # Create a synthetic FeeRecord so it appears on Daily Sheets
+    # Create/update the synthetic FeeRecord so it appears on Daily
+    # Sheets. The student+month unique constraint means a second
+    # admission payment must update this row, not insert a duplicate.
+    from zoneinfo import ZoneInfo
     now = datetime.now(timezone.utc)
-    fee_rec = FeeRecord(
-        student_id=student.id,
-        fee_month="Initial Admission Balance",
-        amount_due=admission_arrears,
-        status="paid",
-        payment_method=method,
-        cleared_at=now,
-        cleared_date=now.strftime("%Y-%m-%d"),
-        invoice_id=f"ADM-CLR-{student.id}-{int(now.timestamp())}",
-    )
+    cleared_date = datetime.now(ZoneInfo("Asia/Karachi")).strftime("%Y-%m-%d")
+    fee_rec = session.exec(
+        select(FeeRecord).where(
+            FeeRecord.student_id == student.id,
+            FeeRecord.fee_month == "Initial Admission Balance",
+        )
+    ).first()
+    if fee_rec:
+        fee_rec.amount_due = round(fee_rec.amount_due + admission_arrears, 2)
+        fee_rec.base_amount = round((fee_rec.base_amount or 0.0) + admission_arrears, 2)
+        fee_rec.status = "paid"
+        fee_rec.payment_method = method
+        fee_rec.cleared_at = now
+        fee_rec.cleared_date = cleared_date
+        fee_rec.invoice_id = f"ADM-CLR-{student.id}-{int(now.timestamp())}"
+    else:
+        fee_rec = FeeRecord(
+            student_id=student.id,
+            fee_month="Initial Admission Balance",
+            amount_due=admission_arrears,
+            base_amount=admission_arrears,
+            status="paid",
+            payment_method=method,
+            cleared_at=now,
+            cleared_date=cleared_date,
+            invoice_id=f"ADM-CLR-{student.id}-{int(now.timestamp())}",
+        )
     session.add(fee_rec)
 
     # Add History Log
@@ -293,7 +319,7 @@ def issue_certificate(
     student_id: int,
     body: CertificateIssueRequest,
     session: Session = Depends(get_session),
-    _user: str = Depends(verify_credentials),
+    _user: str = Depends(verify_admin),
 ):
     """
     Marks certificate(s) as issued on the student record.
@@ -301,6 +327,21 @@ def issue_certificate(
     student = session.get(Student, student_id)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
+
+    if not (student.stage == StageEnum.admitted or student.joined is True):
+        raise HTTPException(status_code=409, detail="Student is not eligible for a certificate yet")
+    # Server-side clearance check: the UI lock alone is not protection.
+    clearance = get_clearance(student_id, session=session, _user=_user)
+    if clearance.total_arrears > 0:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Certificate cannot be issued until dues of Rs.{clearance.total_arrears:,.2f} are cleared",
+        )
+    if body.leaving_date:
+        try:
+            datetime.strptime(body.leaving_date, "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=422, detail="leaving_date must be YYYY-MM-DD")
 
     # Validate cert_type
     allowed_cert_types = ("leaving", "character", "both")
