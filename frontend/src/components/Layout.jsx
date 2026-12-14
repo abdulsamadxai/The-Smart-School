@@ -15,7 +15,7 @@ export default function Layout() {
 
     return (
         <div className={styles.app}>
-            <aside className={styles.sidebar}>
+            <aside className={`${styles.sidebar} no-print`}>
                 <div className={styles.brand}>
                     <img src="/tss-logo.png" alt="The Smart School" className={styles.brandLogo} />
                     <div>
