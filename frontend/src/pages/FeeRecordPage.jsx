@@ -78,8 +78,8 @@ export default function FeeRecordPage() {
                 r.id === recordId ? { ...r, status: data.status, cleared_at: data.cleared_at, cleared_date: data.cleared_date, payment_method: data.payment_method } : r
             ))
             toast.success(`Marked as PAID (${method})`)
-        } catch {
-            toast.error('Failed to update status')
+        } catch (err) {
+            toast.error(err.response?.data?.detail || 'Failed to update status')
         }
     }
 
@@ -91,13 +91,13 @@ export default function FeeRecordPage() {
                 r.id === recordId ? { ...r, status: data.status, cleared_at: data.cleared_at, cleared_date: null, payment_method: null } : r
             ))
             toast.success('Marked as UNPAID')
-        } catch {
-            toast.error('Failed to update status')
+        } catch (err) {
+            toast.error(err.response?.data?.detail || 'Failed to update status')
         }
     }
 
     const filteredRecords = useMemo(() => {
-        let list = records
+        let list = records.filter(r => r.status !== 'superseded')
         if (searchQuery.trim()) {
             const q = searchQuery.toLowerCase()
             list = list.filter(r =>
@@ -479,7 +479,9 @@ export default function FeeRecordPage() {
                                         <td style={{ padding: '0.85rem 1rem' }}>
                                             {r.status === 'paid'
                                                 ? <span style={{ padding: '3px 10px', background: '#10b981', color: '#fff', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 700 }}>✅ PAID</span>
-                                                : <span style={{ padding: '3px 10px', background: 'var(--brand-red)', color: '#fff', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 700 }}>⚠️ UNPAID</span>
+                                                : r.status === 'superseded'
+                                                    ? <span style={{ padding: '3px 10px', background: '#6b7280', color: '#fff', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 700 }}>ROLLED INTO LATER CHALLAN</span>
+                                                    : <span style={{ padding: '3px 10px', background: 'var(--brand-red)', color: '#fff', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 700 }}>⚠️ UNPAID</span>
                                             }
                                         </td>
                                         <td style={{ padding: '0.85rem 1rem' }}>
@@ -498,7 +500,9 @@ export default function FeeRecordPage() {
                                             }
                                         </td>
                                         <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
-                                            {r.status === 'unpaid' ? (
+                                            {r.status === 'superseded' ? (
+                                                <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>No action</span>
+                                            ) : r.status === 'unpaid' ? (
                                                 <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                                                     {canMarkCash && (
                                                         <button
