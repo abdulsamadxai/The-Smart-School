@@ -27,13 +27,26 @@ export function getRole() {
     return sessionStorage.getItem('auth_role') || 'admin'
 }
 
+export function isReadOnly() {
+    return getRole() === 'director'
+}
+
 function getAuthHeader() {
     const user = sessionStorage.getItem('auth_user') || ''
     const pass = sessionStorage.getItem('auth_pass') || ''
     return { Authorization: `Basic ${btoa(`${user}:${pass}`)}` }
 }
 
-const api = axios.create({ baseURL: BASE_URL })
+const api = axios.create({ baseURL: BASE_URL, timeout: 60000 })
+
+export function getApiError(err, fallback) {
+    const detail = err?.response?.data?.detail
+    if (typeof detail === 'string') return detail
+    if (detail?.message) return detail.message
+    if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg
+    if (!err?.response) return 'Cannot reach server. Check your connection and try again.'
+    return fallback
+}
 
 api.interceptors.request.use((config) => {
     config.headers = { ...config.headers, ...getAuthHeader() }
