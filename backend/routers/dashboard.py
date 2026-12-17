@@ -23,7 +23,7 @@ def get_stats(
     
     stage_counts = {stage.value: 0 for stage in StageEnum}
     for stage, count in stage_counts_db:
-        # stage might be a string or enum depending on sqlite mapping
+        # stage might come back as a string or an enum
         stage_val = stage.value if hasattr(stage, "value") else stage
         if stage_val in stage_counts:
             stage_counts[stage_val] = count
