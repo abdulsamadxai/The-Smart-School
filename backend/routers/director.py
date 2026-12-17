@@ -35,7 +35,22 @@ def get_director_stats(
         )
     ).first()
     
-    total_collected = sums[0] if sums and sums[0] else 0.0
+    # Receipt payments plus admission money collected later through
+    # fee records (monthly challan admission component and the
+    # Initial Admission Balance record).
+    later_admission = session.exec(
+        select(func.sum(FeeRecord.admission_amount)).where(
+            FeeRecord.status == "paid",
+            FeeRecord.fee_month != "Initial Admission Balance",
+        )
+    ).one() or 0.0
+    initial_balance_paid = session.exec(
+        select(func.sum(FeeRecord.base_amount)).where(
+            FeeRecord.status == "paid",
+            FeeRecord.fee_month == "Initial Admission Balance",
+        )
+    ).one() or 0.0
+    total_collected = (sums[0] if sums and sums[0] else 0.0) + later_admission + initial_balance_paid
     total_security = sums[1] if sums and sums[1] else 0.0
     total_annual_fee = sums[2] if sums and sums[2] else 0.0
 
