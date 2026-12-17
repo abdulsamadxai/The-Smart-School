@@ -36,11 +36,21 @@ export function stageBadgeClass(stage) {
     }
 }
 
+// Backend timestamps are naive UTC (no timezone suffix). Treat them
+// as UTC and always display in Pakistan time, wherever the browser is.
+export function parseUtc(isoString) {
+    if (!isoString) return null
+    const s = String(isoString)
+    const hasTz = /(Z|[+-]\d{2}:?\d{2})$/.test(s)
+    const isDateTime = s.includes('T')
+    return new Date(isDateTime && !hasTz ? `${s}Z` : s)
+}
+
 export function formatDate(isoString) {
     if (!isoString) return '—'
     try {
-        return new Date(isoString).toLocaleDateString('en-PK', {
-            day: '2-digit', month: 'short', year: 'numeric',
+        return parseUtc(isoString).toLocaleDateString('en-PK', {
+            day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Karachi',
         })
     } catch { return isoString }
 }
@@ -48,10 +58,12 @@ export function formatDate(isoString) {
 export function formatDateTime(isoString) {
     if (!isoString) return '—'
     try {
-        const d = new Date(isoString)
+        const d = parseUtc(isoString)
         return d.toLocaleDateString('en-PK', {
-            day: '2-digit', month: 'short', year: 'numeric',
-        }) + ' ' + d.toLocaleTimeString('en-PK', { hour: '2-digit', minute: '2-digit' })
+            day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Karachi',
+        }) + ' ' + d.toLocaleTimeString('en-PK', {
+            hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Karachi',
+        })
     } catch { return isoString }
 }
 
