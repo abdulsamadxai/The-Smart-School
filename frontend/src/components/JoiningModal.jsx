@@ -13,9 +13,9 @@ export default function JoiningModal({ student, onClose, onSuccess }) {
         if (joined === false && !reason.trim()) return toast.error('Please provide a reason when the student didn\'t join')
         setLoading(true)
         try {
-            await confirmJoining(student.id, { joined, not_joined_reason: joined ? null : reason })
+            const res = await confirmJoining(student.id, { joined, not_joined_reason: joined ? null : reason })
             toast.success(joined ? `${student.name} confirmed as joined! 🎉` : 'Non-joining recorded.')
-            onSuccess()
+            onSuccess(res.data)
         } catch (err) {
             toast.error(err.response?.data?.detail || 'Failed to confirm joining')
         } finally { setLoading(false) }
