@@ -102,7 +102,7 @@ class Student(StudentBase, table=True):
     test_date: Optional[str] = None   # YYYY-MM-DD
     test_time: Optional[str] = None   # HH:MM
 
-    # Score — stored as JSON strings (SQLite has no native array)
+    # Score — subjects stored as a JSON string
     score_total_obtained: Optional[float] = None
     score_total_possible: Optional[float] = None
     score_subjects_json: Optional[str] = Field(default=None)  # JSON list of {subject,obtained,total}

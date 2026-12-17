@@ -1,15 +1,25 @@
-"""End-to-end API tests on a temporary SQLite database.
+"""End-to-end API tests against a disposable PostgreSQL database.
 
-Run from backend/:  python -m pytest tests -q
+Run from backend/ with TEST_DATABASE_URL pointing at an EMPTY,
+throwaway PostgreSQL database (never the live Supabase database):
+  TEST_DATABASE_URL=postgresql+psycopg2://... python -m pytest tests -q
+Without TEST_DATABASE_URL the module is skipped.
 """
 import os
 import sys
-import tempfile
+
+import pytest
+
+_test_url = os.getenv("TEST_DATABASE_URL", "").strip()
+if not _test_url:
+    pytest.skip(
+        "TEST_DATABASE_URL not set; API tests need a disposable PostgreSQL database",
+        allow_module_level=True,
+    )
 
 # Must be set before importing the app: database.py reads DATABASE_URL
 # and auth.py reads credentials at import time.
-_tmp = tempfile.mkdtemp(prefix="smart-school-test-")
-os.environ["DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
+os.environ["DATABASE_URL"] = _test_url
 os.environ["ADMIN_USERNAME"] = "admin"
 os.environ["ADMIN_PASSWORD"] = "admin-test-pass"
 os.environ["DIRECTOR_USERNAME"] = "director"

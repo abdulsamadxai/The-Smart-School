@@ -38,8 +38,8 @@ Shared foundation (all three members should be able to explain the
 basics): `frontend/src/App.jsx` (routing), `frontend/src/api/client.js`
 (Axios client + stored credentials), `frontend/src/styles/theme.css`,
 `frontend/src/utils/helpers.js`, and the overall stack — React 19 + Vite
-frontend, FastAPI REST backend, SQLModel ORM, SQLite locally and
-Supabase Postgres in production, deployed on Vercel (frontend) and
+frontend, FastAPI REST backend, SQLModel ORM, Supabase PostgreSQL
+only (locally and in production), deployed on Vercel (frontend) and
 Render (backend).
 
 ---
@@ -78,8 +78,8 @@ promote all, export CSV).
 **Must be able to explain:** the admission status flow
 (registered → test scheduled → scored → decided → joined), how a PATCH
 endpoint updates one step of the pipeline, GR numbers, and how the
-database connection switches between SQLite and Postgres via
-`DATABASE_URL`.
+database connection uses the required Supabase PostgreSQL
+`DATABASE_URL`, with no local database fallback.
 
 ## Member 2 — Challans, Criteria & Certificates
 

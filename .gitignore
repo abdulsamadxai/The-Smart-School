@@ -43,9 +43,6 @@ venv.bak/
 .env.test.local
 .env.production.local
 
-# Database
-*.sqlite3
-*.db
 
 # OS generated files
 .DS_Store

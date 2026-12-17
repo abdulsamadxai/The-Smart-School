@@ -37,6 +37,8 @@ npm run dev        # talks to http://localhost:8000 by default
 
 ## Database
 
-SQLite locally (`school_admissions.db`), Supabase Postgres in production
-via `DATABASE_URL`. The app creates the schema on first boot and backfills
-missing columns itself (`backend/database.py`).
+Supabase PostgreSQL only, locally and in production, via the required
+`DATABASE_URL` (see `backend/.env.example`). There is no local file
+database: the backend refuses to start if `DATABASE_URL` is missing or
+is not a PostgreSQL connection string. The app creates the schema on
+first boot and backfills missing columns itself (`backend/database.py`).

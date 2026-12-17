@@ -3,7 +3,7 @@
 -- The app only creates missing tables; it never alters existing ones, so a
 -- database created by an older version of the code is missing columns the
 -- current models expect (this caused "no such column: students.challan_*"
--- and "NOT NULL constraint failed: students.contact_number" crashes).
+-- crashes).
 --
 -- Run this in the Supabase dashboard SQL Editor BEFORE pointing the
 -- deployed backend at an existing database. Every statement is guarded
@@ -45,18 +45,6 @@ ALTER TABLE students ADD COLUMN IF NOT EXISTS certificate_issued_at TIMESTAMP;
 ALTER TABLE students ADD COLUMN IF NOT EXISTS leaving_date VARCHAR;
 ALTER TABLE students ADD COLUMN IF NOT EXISTS leaving_reason VARCHAR;
 ALTER TABLE students ADD COLUMN IF NOT EXISTS conduct_remarks VARCHAR;
-
--- The old schema had a NOT NULL contact_number column the current code
--- never sets. Keep the column (and any data in it) but allow NULLs.
-DO $$
-BEGIN
-    IF EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_name = 'students' AND column_name = 'contact_number'
-    ) THEN
-        ALTER TABLE students ALTER COLUMN contact_number DROP NOT NULL;
-    END IF;
-END $$;
 
 -- Fee records: payment method and invoice reference.
 ALTER TABLE fee_records ADD COLUMN IF NOT EXISTS payment_method VARCHAR;
