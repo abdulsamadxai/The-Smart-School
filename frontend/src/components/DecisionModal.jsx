@@ -17,7 +17,7 @@ export default function DecisionModal({ student, onClose, onSuccess }) {
             } else {
                 toast('Marked as Not Admitted.', { icon: '📋' })
             }
-            onSuccess()
+            onSuccess(res.data)
         } catch (err) {
             toast.error(err.response?.data?.detail || 'Failed to record decision')
         } finally { setLoading(false) }
