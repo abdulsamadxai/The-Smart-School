@@ -67,9 +67,9 @@ export default function ScoreEntryModal({ student, onClose, onSuccess }) {
 
         setLoading(true)
         try {
-            await enterScore(student.id, payload)
+            const res = await enterScore(student.id, payload)
             toast.success('Score recorded')
-            onSuccess()
+            onSuccess(res.data)
         } catch (err) {
             toast.error(err.response?.data?.detail || 'Failed to enter score')
         } finally { setLoading(false) }
