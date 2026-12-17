@@ -105,10 +105,34 @@ export default function Dashboard() {
     const openAction = useCallback((type, student) => setActionModal({ type, student }), [])
     const closeAction = useCallback(() => setActionModal(null), [])
 
-    const afterAction = useCallback(() => {
+    const mergeStudent = useCallback((updated) => {
+        if (!updated?.id) return
+        setStudents(prev => {
+            const exists = prev.some(s => s.id === updated.id)
+            const next = exists
+                ? prev.map(s => s.id === updated.id ? { ...s, ...updated } : s)
+                : [updated, ...prev]
+            // Recompute counts from the merged list so cards update at
+            // once, even before the refetch below returns.
+            const by_stage = {}
+            next.forEach(s => { by_stage[s.stage] = (by_stage[s.stage] || 0) + 1 })
+            setStats(prevStats => ({
+                ...(prevStats || {}),
+                total: next.length,
+                by_stage,
+                admitted_joined: next.filter(s => s.stage === 'admitted' && s.joined === true).length,
+                admitted_not_joined: next.filter(s => s.stage === 'admitted' && s.joined === false).length,
+                admitted_pending_join: next.filter(s => s.stage === 'admitted' && s.joined == null).length,
+            }))
+            return next
+        })
+    }, [])
+
+    const afterAction = useCallback((updated) => {
+        mergeStudent(updated)
         closeAction()
         fetchAll()
-    }, [closeAction, fetchAll])
+    }, [closeAction, fetchAll, mergeStudent])
 
     const handleDelete = useCallback((student) => setPendingDelete(student), [])
 
@@ -234,7 +258,7 @@ export default function Dashboard() {
                 />
             )}
             {!readOnly && showRegister && (
-                <RegisterModal onClose={() => setShowRegister(false)} onSuccess={() => { setShowRegister(false); fetchAll() }} />
+                <RegisterModal onClose={() => setShowRegister(false)} onSuccess={(created) => { mergeStudent(created); setShowRegister(false); fetchAll() }} />
             )}
             {!readOnly && actionModal?.type === 'schedule' && (
                 <ScheduleTestModal student={actionModal.student} onClose={closeAction} onSuccess={afterAction} />
