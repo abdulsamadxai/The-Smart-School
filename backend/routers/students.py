@@ -406,6 +406,12 @@ def confirm_joining(
             status_code=400,
             detail=f"Only admitted students can have joining confirmed. Current stage: '{student.stage.value}'"
         )
+    # Idempotent: re-confirming the same joining state (e.g. challan
+    # reprint auto-confirm) must not add duplicate history events.
+    if student.joined == payload.joined and (
+        payload.joined or student.not_joined_reason == payload.not_joined_reason
+    ):
+        return _to_read(student)
     student.joined = payload.joined
     student.not_joined_reason = payload.not_joined_reason
 
