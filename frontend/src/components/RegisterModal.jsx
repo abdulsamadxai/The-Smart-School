@@ -24,9 +24,9 @@ export default function RegisterModal({ onClose, onSuccess }) {
         setLoading(true)
         setDuplicateWarning(null)
         try {
-            await registerStudent(form)
+            const res = await registerStudent(form)
             toast.success(`${form.name} registered successfully`)
-            onSuccess()
+            onSuccess(res.data)
         } catch (err) {
             if (err.response?.status === 409) {
                 setDuplicateWarning(err.response.data.detail)
