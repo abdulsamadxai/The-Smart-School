@@ -238,6 +238,12 @@ def test_full_school_flow():
         assert r.status_code == 200, r.text
         clearance = c.get(f"/certificates/student/{sid}/clearance", auth=ADMIN).json()
         assert clearance["certificate_issued"] == "both"
+        # Total issued counts certificates: "both" is leaving + character.
+        cert_stats = c.get("/certificates/stats", auth=ADMIN).json()
+        assert cert_stats["leaving_issued"] >= 1
+        assert cert_stats["certificates_issued"] == (
+            cert_stats["leaving_issued"] + cert_stats["character_issued"]
+        )
 
         # Dashboard, export, promote.
         dash = c.get("/dashboard/stats", auth=DIRECTOR).json()
@@ -337,6 +343,16 @@ def test_admission_component_survives_second_month_roll():
 
         clearance = c.get(f"/certificates/student/{sid}/clearance", auth=ADMIN).json()
         assert clearance["total_arrears"] == 0, clearance
+        # Receipt amount stays exactly as entered (0), even though the
+        # admission balance was later collected via the monthly challan.
+        detail = c.get(f"/students/{sid}", auth=ADMIN).json()
+        assert detail["challan_amount_paid"] == 0
+        # Re-confirming joining adds no duplicate history event.
+        before = len(detail["history_logs"])
+        assert c.patch(f"/students/{sid}/confirm-joining", auth=ADMIN,
+                       json={"joined": True, "not_joined_reason": None}).status_code == 200
+        after = c.get(f"/students/{sid}", auth=ADMIN).json()
+        assert len(after["history_logs"]) == before
 
 
 def test_superseded_hidden_and_cleanup_paths():

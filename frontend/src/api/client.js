@@ -50,6 +50,12 @@ export function getApiError(err, fallback) {
 
 api.interceptors.request.use((config) => {
     config.headers = { ...config.headers, ...getAuthHeader() }
+    // Dashboard/list data must never come from a browser/proxy cache
+    // after a mutation; stale counts were seen until manual reload.
+    if ((config.method || 'get').toLowerCase() === 'get') {
+        config.headers['Cache-Control'] = 'no-cache'
+        config.params = { ...(config.params || {}), _t: Date.now() }
+    }
     return config
 })
 

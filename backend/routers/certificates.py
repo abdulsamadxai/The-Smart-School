@@ -7,6 +7,7 @@ from database import get_session
 from models import Student, FeeRecord, HistoryLog, StageEnum
 from sqlmodel import SQLModel
 from auth import verify_admin, verify_read_access
+from routers.fees import paid_admission_credit
 
 router = APIRouter(prefix="/certificates", tags=["Certificates"])
 
@@ -83,10 +84,13 @@ def get_certificate_stats(
     ).one()
 
     pending_certs = total_eligible - cert_issued
+    # Total issued counts certificates, not students: a student with
+    # "both" holds two certificates (leaving + character).
+    total_certificates = leaving_issued + character_issued
 
     return {
         "total_eligible": total_eligible,
-        "certificates_issued": cert_issued,
+        "certificates_issued": total_certificates,
         "leaving_issued": leaving_issued,
         "character_issued": character_issued,
         "pending": pending_certs,
@@ -188,7 +192,7 @@ def get_clearance(
         sec_net = max(0.0, sec - sec_sw)
 
         total_fee = mf_net + af_net + (student.challan_annual_fee or 0.0) + sec_net + (student.challan_other_dues or 0.0)
-        paid = student.challan_amount_paid or 0.0
+        paid = (student.challan_amount_paid or 0.0) + paid_admission_credit(session, student.id)
         # Admission money already rolled into an unpaid monthly challan
         # is included in that record above; do not charge it twice.
         rolled = sum(r.admission_amount or 0.0 for r in unpaid)
@@ -231,8 +235,8 @@ def pay_admission_balance(
 ):
     """
     Pays off any remaining 'Initial Admission Balance'.
-    Increments student.challan_amount_paid and creates a formal FeeRecord
-    so it shows up on the Daily Cash/Bank Sheets.
+    Creates a formal FeeRecord so it shows up on the Daily
+    Cash/Bank Sheets.
     """
     if method.strip().lower() not in ("cash", "bank"):
         raise HTTPException(status_code=422, detail="method must be Cash or Bank")
@@ -259,14 +263,23 @@ def pay_admission_balance(
         sec_net = max(0.0, sec - sec_sw)
 
         total_fee = mf_net + af_net + (student.challan_annual_fee or 0.0) + sec_net + (student.challan_other_dues or 0.0)
-        paid = student.challan_amount_paid or 0.0
-        admission_arrears = round(max(0.0, total_fee - paid), 2)
+        paid = (student.challan_amount_paid or 0.0) + paid_admission_credit(session, student.id)
+        # Admission money already rolled into an unpaid monthly challan
+        # is collected through that challan, not here.
+        unpaid = session.exec(
+            select(FeeRecord).where(
+                FeeRecord.student_id == student.id,
+                FeeRecord.status == "unpaid",
+            )
+        ).all()
+        rolled = sum(r.admission_amount or 0.0 for r in unpaid)
+        admission_arrears = round(max(0.0, total_fee - paid - rolled), 2)
 
     if admission_arrears <= 0:
         return {"message": "No admission arrears left to pay"}
 
-    # Update student paid amount
-    student.challan_amount_paid = (student.challan_amount_paid or 0.0) + admission_arrears
+    # The payment is recorded as a fee record below; the receipt
+    # amount (challan_amount_paid) stays exactly as entered.
 
     # Create/update the synthetic FeeRecord so it appears on Daily
     # Sheets. The student+month unique constraint means a second

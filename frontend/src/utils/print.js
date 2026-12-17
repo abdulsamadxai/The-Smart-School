@@ -14,6 +14,7 @@ export function printElement(element, title = 'Print') {
         iframe.style.width = '0'
         iframe.style.height = '0'
         iframe.style.border = '0'
+        iframe.style.pointerEvents = 'none'
         iframe.setAttribute('aria-hidden', 'true')
         document.body.appendChild(iframe)
 
@@ -32,9 +33,17 @@ export function printElement(element, title = 'Print') {
         const cleanup = (ok) => {
             if (done) return
             done = true
+            window.removeEventListener('focus', onWindowFocus)
             setTimeout(() => iframe.remove(), 300)
+            // Give focus back to the app so sidebar navigation works
+            // immediately after the print dialog closes.
+            window.focus()
             resolve(ok)
         }
+        // Some browsers never fire afterprint in an iframe; returning
+        // focus to the app window means the dialog has closed.
+        const onWindowFocus = () => setTimeout(() => cleanup(true), 300)
+        window.addEventListener('focus', onWindowFocus)
 
         iframe.onload = async () => {
             const win = iframe.contentWindow

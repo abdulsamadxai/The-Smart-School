@@ -3,6 +3,7 @@ import api, { isReadOnly } from '../api/client'
 import { toast } from 'react-hot-toast'
 import styles from './ChallansPage.module.css'
 import ConfirmModal from '../components/ConfirmModal'
+import { formatDateTime } from '../utils/helpers'
 
 const dash = (v) => v || '—'
 
@@ -367,7 +368,7 @@ export default function StudentRecordsPage() {
                                             <Row label="Security" value={s.challan_security ? `Rs. ${s.challan_security}` : '—'} />
                                             <Row label="Security Scholarship %" value={s.challan_security_scholarship_pct ? `${s.challan_security_scholarship_pct}%` : '—'} />
                                             <Row label="Other Dues" value={s.challan_other_dues ? `Rs. ${s.challan_other_dues}` : '—'} />
-                                            <Row label="Amount Paid on Receipt" value={s.challan_amount_paid ? `Rs. ${s.challan_amount_paid}` : '—'} />
+                                            <Row label="Amount Paid on Receipt" value={s.challan_amount_paid != null ? `Rs. ${Number(s.challan_amount_paid).toLocaleString('en-PK')}` : '—'} />
                                         </div>
                                     ) : (
                                         <p style={{ gridColumn: '1 / -1', color: 'var(--text-muted)', fontSize: '0.82rem', margin: '0 0 0.5rem', fontStyle: 'italic' }}>
@@ -440,7 +441,7 @@ export default function StudentRecordsPage() {
                                             {fullDetail.history_logs.slice().reverse().map(log => (
                                                 <div key={log.id} style={{ display: 'flex', gap: '0.5rem 1rem', flexWrap: 'wrap', padding: '0.5rem 0', borderBottom: '1px solid var(--border)', fontSize: '0.85rem' }}>
                                                     <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>
-                                                        {new Date(log.timestamp).toLocaleString('en-PK')}
+                                                        {formatDateTime(log.timestamp)}
                                                     </span>
                                                     <span>{log.event_text}</span>
                                                 </div>

@@ -12,9 +12,9 @@ export default function ScheduleTestModal({ student, onClose, onSuccess }) {
         if (!date || !time) return toast.error('Both date and time are required')
         setLoading(true)
         try {
-            await scheduleTest(student.id, { test_date: date, test_time: time })
+            const res = await scheduleTest(student.id, { test_date: date, test_time: time })
             toast.success(`Test scheduled for ${student.name}`)
-            onSuccess()
+            onSuccess(res.data)
         } catch (err) {
             toast.error(err.response?.data?.detail || 'Failed to schedule test')
         } finally { setLoading(false) }

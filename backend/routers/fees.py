@@ -37,7 +37,31 @@ def _validate_iso_date(value: str, field: str) -> None:
         )
 
 
-def admission_balance(student: Student) -> float:
+def paid_admission_credit(session: Session, student_id: int) -> float:
+    """Admission money already collected through fee records.
+
+    challan_amount_paid is only the amount paid on the admission
+    receipt itself; later collections live in fee records (the
+    admission_amount component of monthly challans, and the synthetic
+    Initial Admission Balance record). Counting them here keeps the
+    receipt amount exactly as entered on the profile.
+    """
+    records = session.exec(
+        select(FeeRecord).where(
+            FeeRecord.student_id == student_id,
+            FeeRecord.status == "paid",
+        )
+    ).all()
+    total = 0.0
+    for r in records:
+        if r.fee_month == "Initial Admission Balance":
+            total += r.base_amount or 0.0
+        else:
+            total += r.admission_amount or 0.0
+    return round(total, 2)
+
+
+def admission_balance(student: Student, session: Session = None) -> float:
     """Unpaid admission-challan balance from the saved challan fields."""
     if student.challan_monthly_fee is None:
         return 0.0
@@ -64,7 +88,8 @@ def admission_balance(student: Student) -> float:
         + security_net
         + (student.challan_other_dues or 0.0)
     )
-    return round(max(0.0, total - (student.challan_amount_paid or 0.0)), 2)
+    credit = paid_admission_credit(session, student.id) if session else 0.0
+    return round(max(0.0, total - (student.challan_amount_paid or 0.0) - credit), 2)
 
 
 class BatchFeeRequest(SQLModel):
@@ -339,24 +364,15 @@ def toggle_fee_status(
         record.payment_method = method
         record.cleared_date = cleared_date or _today_pakistan()
         action = f"PAID ({method})"
-        # Admission money collected inside a monthly challan must reduce
-        # the admission balance, otherwise clearance charges it again.
-        if student and (record.admission_amount or 0) > 0:
-            student.challan_amount_paid = round(
-                (student.challan_amount_paid or 0.0) + record.admission_amount, 2
-            )
-            session.add(student)
+        # Admission money collected inside a monthly challan reduces
+        # the admission balance via paid_admission_credit(); the
+        # receipt amount (challan_amount_paid) stays as entered.
     else:
         record.status = "unpaid"
         record.cleared_at = None
         record.payment_method = None
         record.cleared_date = None
         action = "UNPAID"
-        if student and (record.admission_amount or 0) > 0:
-            student.challan_amount_paid = round(
-                max(0.0, (student.challan_amount_paid or 0.0) - record.admission_amount), 2
-            )
-            session.add(student)
 
     session.add(HistoryLog(
         student_id=record.student_id,
@@ -459,7 +475,7 @@ def get_student_arrears(
         sum(r.amount_due - (r.admission_amount or 0.0) for r in records), 2
     )
     admission_arrears = round(
-        max(0.0, admission_balance(student)), 2
+        max(0.0, admission_balance(student, session)), 2
     )
 
     return {
