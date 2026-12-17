@@ -149,9 +149,11 @@ export default function ChallansPage() {
             // Re-update the local list of students with the new fields returned from save-challan
             setStudents(prev => prev.map(st => st.id === form.studentId ? { ...st, ...result.data } : st))
 
-            // Auto-confirm joining when challan is printed
-            // This marks the student as 'Joined' automatically upon receipt printing
-            try {
+            // Auto-confirm joining when challan is printed, only if the
+            // student has not already confirmed (avoids duplicate
+            // history events on reprints).
+            const selected = students.find(s => s.id === form.studentId)
+            if (selected?.joined !== true) try {
                 await api.patch(`/students/${form.studentId}/confirm-joining`, {
                     joined: true,
                     not_joined_reason: null
