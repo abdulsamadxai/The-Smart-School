@@ -153,11 +153,22 @@ def test_full_school_flow():
         ).json()
         assert arrears["admission_arrears"] == 5000
 
+        # Past due date is rejected; today/future is accepted.
+        r = c.post("/fees/batch-save", auth=ADMIN, json=[{
+            "student_id": sid, "fee_month": "November 2026",
+            "amount_due": 5000, "base_amount": 5000,
+            "arrears_amount": 0, "admission_amount": 0,
+            "due_date": "2020-01-01",
+        }])
+        assert r.status_code == 422, r.text
+        assert "past" in r.json()["detail"]
+
         # November fee unpaid, then December challan consolidates it.
         r = c.post("/fees/batch-save", auth=ADMIN, json=[{
             "student_id": sid, "fee_month": "November 2026",
             "amount_due": 5000, "base_amount": 5000,
             "arrears_amount": 0, "admission_amount": 0,
+            "due_date": "2099-01-10",
         }])
         assert r.status_code == 200, r.text
 
