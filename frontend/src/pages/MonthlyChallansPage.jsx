@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { printElement } from '../utils/print'
-import api, { isReadOnly } from '../api/client'
+import { formatDateInput } from '../utils/dateInput'
+import api, { isReadOnly, getApiError } from '../api/client'
 import { toast } from 'react-hot-toast'
 import MonthlyChallanPrint from '../components/MonthlyChallanPrint'
 import styles from './ChallansPage.module.css'
@@ -118,8 +119,29 @@ export default function MonthlyChallansPage() {
         (r.student.name || '').toLowerCase().includes(searchQuery.toLowerCase())
     )
 
+    // Due date is typed as DD-MM-YYYY. It must be a real date and
+    // today or later: a challan cannot be due before it is issued.
+    function parseDueDate() {
+        const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec((globals.dueDate || '').trim())
+        if (!match) return null
+        const [, dd, mm, yyyy] = match
+        const parsed = new Date(Number(yyyy), Number(mm) - 1, Number(dd))
+        if (parsed.getFullYear() !== Number(yyyy)
+            || parsed.getMonth() !== Number(mm) - 1
+            || parsed.getDate() !== Number(dd)) return null
+        return parsed
+    }
+
     function validate() {
         if (!globals.dueDate) { toast.error('Please specify a Due Date'); return false }
+        const due = parseDueDate()
+        if (!due) { toast.error('Due Date must be a valid date in DD-MM-YYYY format'); return false }
+        const today = new Date()
+        today.setHours(0, 0, 0, 0)
+        if (due < today) {
+            toast.error('Due Date cannot be in the past. Please choose today or a future date.')
+            return false
+        }
         return true
     }
 
@@ -131,9 +153,14 @@ export default function MonthlyChallansPage() {
                     + (Number(row.otherDues) || 0)
                     + (Number(row.arrears) || 0)
 
+                const due = parseDueDate()
                 return {
                     student_id: row.student.id,
                     fee_month: globals.monthOf,
+                    // Sent so the backend enforces the same rule.
+                    due_date: due
+                        ? `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}-${String(due.getDate()).padStart(2, '0')}`
+                        : undefined,
                     amount_due: amountDue,
                     base_amount: (Number(row.monthlyFee) || 0) + (Number(row.fine) || 0) + (Number(row.otherDues) || 0),
                     arrears_amount: Number(row.monthlyArrears) || 0,
@@ -151,8 +178,8 @@ export default function MonthlyChallansPage() {
             }
             toast.success('Fee Records Saved!')
             return true
-        } catch {
-            toast.error('Failed to sync fee records with database')
+        } catch (err) {
+            toast.error(getApiError(err, 'Failed to sync fee records with database'))
             return false
         }
     }
@@ -215,11 +242,11 @@ export default function MonthlyChallansPage() {
                         </div>
                         <div className={styles.formGroup}>
                             <label>Issue Date</label>
-                            <input disabled={readOnly} value={globals.issueDate} onChange={e => setGlobals({ ...globals, issueDate: e.target.value })} />
+                            <input disabled={readOnly} value={globals.issueDate} onChange={e => setGlobals({ ...globals, issueDate: formatDateInput(e.target.value) })} placeholder="DD-MM-YYYY" inputMode="numeric" maxLength={10} />
                         </div>
                         <div className={styles.formGroup}>
                             <label>Due Date <span style={{ color: 'var(--brand-red)' }}>*</span></label>
-                            <input disabled={readOnly} value={globals.dueDate} onChange={e => setGlobals({ ...globals, dueDate: e.target.value })} placeholder="DD-MM-YYYY" />
+                            <input disabled={readOnly} value={globals.dueDate} onChange={e => setGlobals({ ...globals, dueDate: formatDateInput(e.target.value) })} placeholder="DD-MM-YYYY" inputMode="numeric" maxLength={10} />
                         </div>
                     </div>
                 </div>
