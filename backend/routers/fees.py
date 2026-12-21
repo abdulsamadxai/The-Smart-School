@@ -37,6 +37,25 @@ def _validate_iso_date(value: str, field: str) -> None:
         )
 
 
+def _validate_due_date(value: Optional[str]) -> None:
+    """Monthly challan due date must be today or in the future.
+
+    A past due date would print a challan that is already overdue
+    on the day it is issued. Optional for older clients that do
+    not send it; the current frontend always does.
+    """
+    if value is None or not str(value).strip():
+        return
+    _validate_iso_date(str(value).strip(), "due_date")
+    due = date.fromisoformat(str(value).strip())
+    today = datetime.now(PAKISTAN_TZ).date()
+    if due < today:
+        raise HTTPException(
+            status_code=422,
+            detail="Due date cannot be in the past. Please choose today or a future date.",
+        )
+
+
 def paid_admission_credit(session: Session, student_id: int) -> float:
     """Admission money already collected through fee records.
 
@@ -96,6 +115,9 @@ class BatchFeeRequest(SQLModel):
     student_id: int
     fee_month: str
     amount_due: float
+    # Printed challan due date (YYYY-MM-DD). Validated, not stored:
+    # fee records track month/status, the date lives on the printout.
+    due_date: Optional[str] = None
     # Breakdown sent by the monthly challan page. Optional for older
     # clients; when omitted the whole amount is treated as base amount.
     base_amount: Optional[float] = None
@@ -244,6 +266,7 @@ def batch_save_fee_records(
         req.fee_month = req.fee_month.strip()
         if not req.fee_month:
             raise HTTPException(status_code=422, detail="fee_month is required")
+        _validate_due_date(req.due_date)
         for field in ("amount_due", "base_amount", "arrears_amount", "admission_amount"):
             value = getattr(req, field)
             if value is not None and value < 0:
